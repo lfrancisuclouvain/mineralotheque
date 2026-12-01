@@ -181,7 +181,7 @@ PAGE = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Collection de minéraux</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw==" crossorigin="anonymous" referrerpolicy="no-referrer">
 <style>
 :root {
   --fond: #f6f4ef; --carte: #ffffff; --texte: #23211d; --doux: #6d675c; --trait: #e2ddd2;
@@ -484,8 +484,8 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 15px; padding:
 
 <script id="donnees-souhaits" type="application/json">__SOUHAITS__</script>
 <script id="donnees" type="application/json">__DONNEES__</script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha512-ZDSPMa/JM1D+7kdg2x3BsruQ6T/JpJo3jWDWkCZsP+5yVyp1KfESqLI+7RqB5k24F7p2cV7i2YHh/890y6P6Sw==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
 const D = JSON.parse(document.getElementById("donnees").textContent);
 const IA = __IA__;             // vrai quand serveur.py peut appeler Claude
@@ -500,6 +500,8 @@ const el = (tag, attrs = {}, ...enfants) => {
   return e;
 };
 const principale = s => s.especes.find(e => e.principale) || null;
+// Lien saisi ou importé : http(s) seulement (un « javascript:… » s'exécuterait dans la page)
+const lienSur = u => /^https?:\/\//i.test(u || "") ? u : null;
 const nomEspece = s => { const p = principale(s); return p ? p.nom + (p.variete ? ` (${p.variete})` : "") : null; };
 const aIdentifier = s => !principale(s);
 const lieu = s => [s.loc_nom, s.pays].filter(Boolean).join(", ");
@@ -1375,7 +1377,7 @@ function ouvrir(s, edition = false) {
     ["Étiquette d'origine", s.etiquette ? "conservée" : null], ["Notes", s.notes],
   ].filter(([, v]) => v);
   const liens = [];
-  if (s.url_annonce) liens.push(el("a", { href: s.url_annonce, target: "_blank", textContent: "Annonce d'achat" }));
+  if (lienSur(s.url_annonce)) liens.push(el("a", { href: lienSur(s.url_annonce), target: "_blank", rel: "noopener", textContent: "Annonce d'achat" }));
   if (s.mindat_loc_id) liens.push(el("a", { href: `https://www.mindat.org/loc-${s.mindat_loc_id}.html`, target: "_blank", textContent: "Localité sur Mindat" }));
   for (const e of s.especes) if (e.mindat_id)
     liens.push(el("a", { href: `https://www.mindat.org/min-${e.mindat_id}.html`, target: "_blank", textContent: `${e.nom} sur Mindat` }));
@@ -1455,7 +1457,7 @@ function ouvrir(s, edition = false) {
       el("h3", { textContent: "Annonces comparables" }),
       tableau(["Statut", "Prix", "Taille", "Localité", "Annonce"], s.comparables.map(c =>
         [c.statut, c.prix != null ? `${c.devise || ""}${c.prix}` : null, c.taille, c.localite,
-         c.url ? el("a", { href: c.url, target: "_blank", textContent: c.code }) : c.code])),
+         lienSur(c.url) ? el("a", { href: lienSur(c.url), target: "_blank", rel: "noopener", textContent: c.code }) : c.code])),
       el("p", { className: "note", textContent: "Seules les ventes conclues indiquent un prix de marché ; une enchère en cours n'en est pas un." })) : null,
   ];
   dlg.replaceChildren(el("div", { className: "det" }, tete, photos, SERVEUR ? blocPhoto(s) : null,

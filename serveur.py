@@ -14,6 +14,7 @@ import argparse
 import json
 import mimetypes
 import os
+import re
 import secrets
 import socket
 import sqlite3
@@ -88,6 +89,27 @@ def egal(a, b):
 
 
 class Gestionnaire(BaseHTTPRequestHandler):
+    timeout = 30            # connexion muette (ou volontairement lente) : fermée au bout de 30 s, son thread libéré
+
+    def log_request(self, code="-", size="-"):
+        # le jeton de l'adresse (?t=…) ne doit pas finir dans un journal
+        self.log_message('"%s" %s %s', re.sub(r"([?&]t=)[^&\s]+", r"\1…", self.requestline), str(code), str(size))
+
+    def taille_corps(self, maximum):
+        """Content-Length validé : 0 à maximum octets (une valeur négative ferait lire sans limite)."""
+        try:
+            taille = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            raise ValueError("Content-Length invalide") from None
+        if not 0 <= taille <= maximum:
+            raise ValueError("corps de requête trop gros")
+        return taille
+
+    def meme_origine(self):
+        """Un POST venu d'une autre page (autre port du Mac, autre site) est refusé : Origin doit être cette adresse."""
+        origine = self.headers.get("Origin")
+        return origine is None or urllib.parse.urlsplit(origine).netloc == self.headers.get("Host")
+
     def repondre(self, code, corps, type_="text/plain; charset=utf-8", entetes=()):
         donnees = corps.encode() if isinstance(corps, str) else corps
         self.send_response(code)
@@ -127,7 +149,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
         self.repondre(404, "Introuvable.")
 
     def do_POST(self):
-        if not self.autorise():
+        if not self.autorise() or not self.meme_origine():
             return self.repondre(403, "Accès refusé.")
         url = urllib.parse.urlsplit(self.path)
         q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
@@ -147,8 +169,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 return self.repondre(200, json.dumps({"photo": r and r[1], "doublon": r is None}),
                                      "application/json")
             if url.path == "/api/modifier":
-                taille = int(self.headers.get("Content-Length", 0))
-                champs = json.loads(self.rfile.read(min(taille, 200_000)) or b"{}")
+                taille = self.taille_corps(200_000)
+                champs = json.loads(self.rfile.read(taille) or b"{}")
                 if not isinstance(champs, dict):
                     raise ValueError("objet JSON attendu")
                 with connexion() as con:
@@ -157,8 +179,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 self.log_message("fiche %s modifiée", q["numero"])
                 return self.repondre(200, "{}", "application/json")
             if url.path in ("/api/photo/legende", "/api/souhait"):
-                taille = int(self.headers.get("Content-Length", 0))
-                corps = json.loads(self.rfile.read(min(taille, 20_000)) or b"{}")
+                taille = self.taille_corps(20_000)
+                corps = json.loads(self.rfile.read(taille) or b"{}")
                 if not isinstance(corps, dict):
                     raise ValueError("objet JSON attendu")
                 with connexion() as con:
@@ -195,8 +217,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
             if url.path == "/api/photo/annuler":
                 return self.amelioration(int(q["id"]), "annuler")
             if url.path == "/api/photo/recadrer":
-                taille = int(self.headers.get("Content-Length", 0))
-                corps = json.loads(self.rfile.read(min(taille, 2_000)) or b"{}")
+                taille = self.taille_corps(2_000)
+                corps = json.loads(self.rfile.read(taille) or b"{}")
                 if not isinstance(corps, dict):
                     raise ValueError("objet JSON attendu")
                 return self.amelioration(int(q["id"]), "recadrer", corps)
@@ -209,8 +231,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 service = q.get("service")
                 if service not in cles.VARIABLES:
                     return self.repondre(400, f"Service inconnu : {service}")
-                taille = int(self.headers.get("Content-Length", 0))
-                corps = json.loads(self.rfile.read(min(taille, 2_000)) or b"{}")
+                taille = self.taille_corps(2_000)
+                corps = json.loads(self.rfile.read(taille) or b"{}")
                 if not isinstance(corps, dict):
                     raise ValueError("objet JSON attendu")
                 try:
