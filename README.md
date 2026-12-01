@@ -2,7 +2,7 @@
 
 Catalogue personnel de minéraux : une base SQLite, des scripts Python et une galerie web servie sur le Wi-Fi de la maison, consultable et modifiable depuis l'iPhone. La reconnaissance des pièces par Claude (vision) et l'amélioration des photos sont facultatives.
 
-*Personal mineral collection manager (SQLite, Python, local web gallery). Interface and documentation in French.*
+*Personal mineral collection manager for macOS (SQLite, Python, local web gallery). Interface and documentation in French.*
 
 ## Ce que fait le système
 
@@ -17,8 +17,9 @@ Catalogue personnel de minéraux : une base SQLite, des scripts Python et une ga
 
 ## Prérequis
 
+- **macOS seulement.** Les vignettes, la préparation des photos pour Claude (`sips`), le détourage (Vision, `swiftc` des outils de ligne de commande Xcode), le trousseau et le nom réseau du Mac (`scutil`) reposent sur macOS. Windows et Linux ne sont pas pris en charge.
 - Python 3 récent (testé avec Python 3.13).
-- macOS pour les vignettes (`sips`), le détourage (`swiftc`, Vision) et le nom réseau du Mac (`scutil`). La base et les scripts en ligne de commande fonctionnent ailleurs, mais sans ces fonctions.
+- iPhone facultatif : la galerie s'ouvre dans Safari, sur le même Wi-Fi.
 - Facultatif : une clé API Anthropic (reconnaissance, cadrage), une clé API Mindat (fiches complètes).
 
 ## Installation
@@ -50,7 +51,7 @@ Trois façons de les saisir :
 - dans la galerie, le bouton **⚙ Réglages**, depuis le Mac seulement (`http://127.0.0.1:…`). Depuis l'iPhone, la saisie est refusée : la connexion Wi-Fi n'est pas chiffrée ;
 - en ligne de commande : `.venv/bin/python cles.py anthropic` (la saisie ne s'affiche pas).
 
-La clé Anthropic est vérifiée auprès de l'API avant d'être gardée. Les clés vont dans le trousseau macOS (hors macOS : `~/.config/collection-mineraux/cles.json`, lisible par l'utilisateur seul), jamais dans le dossier de la collection. Elles ne partent donc ni dans git ni dans la sauvegarde. Une variable d'environnement (`ANTHROPIC_API_KEY`, `MINDAT_API_KEY`) reste prioritaire.
+La clé Anthropic est vérifiée auprès de l'API avant d'être gardée. Les clés vont dans le trousseau macOS, jamais dans le dossier de la collection. Elles ne partent donc ni dans git ni dans la sauvegarde. Une variable d'environnement (`ANTHROPIC_API_KEY`, `MINDAT_API_KEY`) reste prioritaire.
 
 ### Modèles Claude
 
