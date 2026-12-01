@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Sauvegarde de la collection dans Dropbox (bibliothèque standard seulement).
 
-Dossier cible : ~/Library/CloudStorage/Dropbox/Collection_mineraux_sauvegarde
-(autre dossier : variable d'environnement COLLECTION_SAUVEGARDE). Contenu :
+Dossier cible : variable d'environnement COLLECTION_SAUVEGARDE, sinon « sauvegarde » de reglages.json
+(choisi par installer.py), sinon ~/Library/CloudStorage/Dropbox/Collection_mineraux_sauvegarde. Contenu :
   base/collection_AAAAMMJJ-HHMMSS.sqlite   copies cohérentes de la base (API de sauvegarde SQLite,
                                            sûre même pendant une écriture du serveur) ;
   photos/                                  miroir des photos (les vignettes, recalculables, sont omises) ;
@@ -26,10 +26,10 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from mineraux import BASE, PHOTOS, RACINE
+from mineraux import BASE, PHOTOS, RACINE, REGLAGES
 
-CIBLE = Path(os.environ.get("COLLECTION_SAUVEGARDE")
-             or Path.home() / "Library/CloudStorage/Dropbox/Collection_mineraux_sauvegarde")
+CIBLE = Path(os.environ.get("COLLECTION_SAUVEGARDE") or REGLAGES.get("sauvegarde")
+             or Path.home() / "Library/CloudStorage/Dropbox/Collection_mineraux_sauvegarde").expanduser()
 GARDER = 20
 CODE = ["*.py", "*.js", "*.json", "*.md", "schema.sql", "outils/*.swift"]
 

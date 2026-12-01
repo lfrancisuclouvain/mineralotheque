@@ -26,13 +26,16 @@ Catalogue personnel de minéraux : une base SQLite, des scripts Python et une ga
 ```bash
 git clone https://github.com/lfrancisuclouvain/collection-mineraux.git
 cd collection-mineraux
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-cp reglages.exemple.json reglages.json      # préfixe des numéros et nom de la collection
-.venv/bin/python mineraux.py init
+python3 installer.py
 ```
 
-`reglages.json` contient deux champs : `prefixe` (numéros de catalogue, par défaut `MIN-`) et `collection` (mention imprimée sur les fiches, les étiquettes et les exports).
+`installer.py` pose trois questions, avec une valeur proposée à chaque fois :
+
+- le **nom de la collection**, imprimé sur les fiches, les étiquettes et les exports ;
+- le **préfixe des numéros** de catalogue (`MIN-` donne `MIN-0001`) ;
+- le **dossier de sauvegarde** (Dropbox s'il est installé, sinon `~/Documents`).
+
+Il crée ensuite l'environnement Python (`.venv`, avec anthropic et Pillow) et la base. Les réponses vont dans `reglages.json`, qui n'est pas publié (modèle : `reglages.exemple.json`). Relancer `python3 installer.py` change un réglage sans toucher à la base ni aux photos. Un nouveau préfixe ne renumérote pas les spécimens existants. Sans questions : `python3 installer.py --oui --nom "…" --prefixe ABC- --sauvegarde ~/Sauvegarde`.
 
 Les clés API se donnent par variables d'environnement, jamais dans un fichier du dépôt :
 
@@ -69,7 +72,7 @@ Ligne de commande (aide complète : `--help` sur chaque script) :
 
 ## Sauvegarde
 
-Par défaut, `sauvegarde.py` écrit dans `~/Library/CloudStorage/Dropbox/Collection_mineraux_sauvegarde`. Un autre dossier se choisit avec la variable `COLLECTION_SAUVEGARDE`. Le serveur sauvegarde au démarrage, toutes les heures si la base a changé, et à l'arrêt. Sans dossier d'archive accessible, la suppression d'une photo originale est refusée.
+`sauvegarde.py` écrit dans le dossier choisi à l'installation. La variable `COLLECTION_SAUVEGARDE` le remplace le temps d'une session. Le serveur sauvegarde au démarrage, toutes les heures si la base a changé, et à l'arrêt. Sans dossier d'archive accessible, la suppression d'une photo originale est refusée.
 
 ## Données et vie privée
 

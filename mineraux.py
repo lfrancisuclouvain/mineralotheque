@@ -37,9 +37,10 @@ RACINE = Path(__file__).resolve().parent
 BASE = RACINE / "collection.sqlite"
 PHOTOS = RACINE / "photos"
 # Réglages propres à chaque collection : reglages.json (non publié ; modèle : reglages.exemple.json)
-_REGLAGES = json.loads((RACINE / "reglages.json").read_text(encoding="utf-8")) if (RACINE / "reglages.json").is_file() else {}
-PREFIXE = _REGLAGES.get("prefixe", "MIN-")                                  # numéros de catalogue : MIN-0001…
-COLLECTION = _REGLAGES.get("collection", "Ma collection de minéraux")   # mention portée par chaque fiche et chaque ligne exportée
+# (écrit par installer.py) ; clés : prefixe, collection, sauvegarde
+REGLAGES = json.loads((RACINE / "reglages.json").read_text(encoding="utf-8")) if (RACINE / "reglages.json").is_file() else {}
+PREFIXE = REGLAGES.get("prefixe", "MIN-")                                  # numéros de catalogue : MIN-0001…
+COLLECTION = REGLAGES.get("collection", "Ma collection de minéraux")   # mention portée par chaque fiche et chaque ligne exportée
 VERROU_PHOTOS = threading.Lock()      # numérotation + copie d'une photo : un envoi à la fois par processus
 
 
