@@ -1,8 +1,10 @@
 # Minéralothèque
 
+**Français** · [English](README.en.md)
+
 Catalogue personnel de minéraux : une base SQLite, des scripts Python et une galerie web servie sur le Wi-Fi de la maison, consultable et modifiable depuis le Mac, et aussi depuis un téléphone ou une tablette. La reconnaissance des pièces par Claude (vision) et l'amélioration des photos sont facultatives.
 
-*Personal mineral collection manager for macOS (SQLite, Python, local web gallery). Interface and documentation in French.*
+*Personal mineral collection manager for macOS (SQLite, Python, local web gallery). Interface in French; [README in English](README.en.md).*
 
 ## Ce que fait le système
 
@@ -84,7 +86,7 @@ La Minéralothèque s'utilise donc aussi depuis un smartphone ou une tablette, s
 - photographier une pièce avec l'appareil photo et l'ajouter directement ;
 - lancer la reconnaissance et l'amélioration des photos, qui s'exécutent sur le Mac.
 
-Seules les clés API ne se saisissent que sur le Mac. Testé sur iPhone ; Android et iPad non testés.
+Seules les clés API doivent être saisies sur le Mac. Testé sur iPhone ; Android et iPad non testés.
 
 Ligne de commande (aide complète : `--help` sur chaque script) :
 
@@ -108,7 +110,12 @@ La base (`collection.sqlite`), les photos, la galerie générée, `reglages.json
 
 ## Contributions
 
-Les propositions sont bienvenues, par issues et pull requests, en particulier un portage vers Windows ou Linux. Pistes : vignettes et préparation des photos par Pillow au lieu de `sips`, photos HEIC par `pillow-heif`, clés API par `keyring`, nom réseau par `socket.gethostname()`, fond noir désactivé hors macOS. Les données d'une collection (base, photos, `reglages.json`) n'ont pas leur place dans une contribution.
+Les propositions sont bienvenues, par issues et pull requests, en particulier :
+
+- **un portage vers Windows ou Linux**. Pistes : vignettes et préparation des photos par Pillow au lieu de `sips`, photos HEIC par `pillow-heif`, clés API par `keyring`, nom réseau par `socket.gethostname()`, fond noir désactivé hors macOS ;
+- **une traduction de l'interface**.
+
+Les données d'une collection (base, photos, `reglages.json`) n'ont pas leur place dans une contribution.
 
 ## Licence
 
