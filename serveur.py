@@ -370,7 +370,19 @@ def main():
     ap.add_argument("--hote", default="0.0.0.0", help="127.0.0.1 pour n'ouvrir qu'au Mac lui-même")
     a = ap.parse_args()
     mettre_a_jour_schema()
-    serveur = ThreadingHTTPServer((a.hote, a.port), Gestionnaire)
+    # macOS laisse deux serveurs partager un port (127.0.0.1 et 0.0.0.0) : l'adresse 127.0.0.1 irait alors à l'autre
+    try:
+        socket.create_connection(("127.0.0.1", a.port), timeout=0.5).close()
+        occupe = True
+    except OSError:
+        occupe = False
+    try:
+        if occupe:
+            raise OSError
+        serveur = ThreadingHTTPServer((a.hote, a.port), Gestionnaire)
+    except OSError:
+        raise SystemExit(f"Port {a.port} déjà utilisé (une autre collection ou un autre programme y répond). "
+                         f"Relancer avec --port {a.port + 1}, ou arrêter l'autre serveur (Ctrl-C dans sa fenêtre).")
     nom = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True, text=True).stdout.strip()
     if a.hote in ("127.0.0.1", "localhost"):     # écoute réservée au Mac : les adresses Wi-Fi ne répondraient pas
         print("Galerie servie, sur ce Mac seulement. Ouvrir :")
