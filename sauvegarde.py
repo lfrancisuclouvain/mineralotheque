@@ -2,7 +2,7 @@
 """Sauvegarde de la collection (bibliothèque standard seulement).
 
 Dossier cible : variable d'environnement COLLECTION_SAUVEGARDE, sinon « sauvegarde » de reglages.json
-(choisi par installer.py : Dropbox, iCloud, disque externe…), sinon ~/Documents/Collection_mineraux_sauvegarde. Contenu :
+(choisi par installer.py : Dropbox, iCloud, disque externe…), sinon ~/Documents/Mineralotheque_sauvegarde. Contenu :
   base/collection_AAAAMMJJ-HHMMSS.sqlite   copies cohérentes de la base (API de sauvegarde SQLite,
                                            sûre même pendant une écriture du serveur) ;
   photos/                                  miroir des photos (les vignettes, recalculables, sont omises) ;
@@ -29,7 +29,7 @@ from pathlib import Path
 from mineraux import BASE, PHOTOS, RACINE, REGLAGES
 
 CIBLE = Path(os.environ.get("COLLECTION_SAUVEGARDE") or REGLAGES.get("sauvegarde")
-             or Path.home() / "Documents/Collection_mineraux_sauvegarde").expanduser()
+             or Path.home() / "Documents/Mineralotheque_sauvegarde").expanduser()
 GARDER = 20
 CODE = ["*.py", "*.js", "*.json", "*.md", "schema.sql", "outils/*.swift"]
 

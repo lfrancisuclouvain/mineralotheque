@@ -23,7 +23,7 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parent
 REGLAGES = RACINE / "reglages.json"
 VENV = RACINE / ".venv"
-NOM_SAUVEGARDE = "Collection_mineraux_sauvegarde"
+NOM_SAUVEGARDE = "Mineralotheque_sauvegarde"
 SAUVEGARDE_DEFAUT = Path.home() / "Documents" / NOM_SAUVEGARDE   # local : rien ne part dans un nuage sans choix explicite
 
 
