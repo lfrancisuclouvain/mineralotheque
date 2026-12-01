@@ -106,6 +106,10 @@ Ligne de commande (aide complète : `--help` sur chaque script) :
 
 La base (`collection.sqlite`), les photos, la galerie générée, `reglages.json` et `.jeton` sont exclus du dépôt par `.gitignore`. Les seuls envois vers l'extérieur sont : les photos à l'API Anthropic (reconnaissance, cadrage), les noms d'espèces à Wikidata et Mindat, les noms de lieux à Nominatim (OpenStreetMap), une requête par seconde au plus.
 
+## Contributions
+
+Les propositions sont bienvenues, par issues et pull requests, en particulier un portage vers Windows ou Linux. Pistes : vignettes et préparation des photos par Pillow au lieu de `sips`, photos HEIC par `pillow-heif`, clés API par `keyring`, nom réseau par `socket.gethostname()`, fond noir désactivé hors macOS. Les données d'une collection (base, photos, `reglages.json`) n'ont pas leur place dans une contribution.
+
 ## Licence
 
 MIT, voir [LICENSE](LICENSE).
