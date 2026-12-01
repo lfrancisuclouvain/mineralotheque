@@ -38,7 +38,7 @@ from pathlib import Path
 from PIL import Image, ImageFilter, ImageOps
 
 from mineraux import PHOTOS, ajouter_photo, connexion, mettre_a_jour_schema, specimen_par_numero, supprimer_photo
-from reconnaitre import COTE_MAX_PX, MODELES
+from reconnaitre import COTE_MAX_PX, creer_message
 
 MODELE_CADRE = "sonnet"
 OUTILS = Path(__file__).resolve().parent / "outils"
@@ -101,8 +101,8 @@ def cadre(client, im, echelle):
                 "donne dans carte_grise le cadre d'une zone entièrement à l'intérieur de la carte, sans ses bords "
                 "ni reflet ni ombre, et laisse la carte hors du cadre du spécimen ; sinon carte_grise = null. "
                 "Une surface grise quelconque (table, papier, matrice) n'est pas une carte grise.")
-    reponse = client.beta.messages.create(
-        model=MODELES[MODELE_CADRE], max_tokens=2000,
+    reponse, _ = creer_message(
+        client, MODELE_CADRE, max_tokens=2000,
         messages=[{"role": "user", "content": [
             {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                          "data": base64.standard_b64encode(tampon.getvalue()).decode()}},

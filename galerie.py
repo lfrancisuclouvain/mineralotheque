@@ -422,6 +422,8 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 15px; padding:
 .champ { display: grid; gap: 4px; font-size: 13px; color: var(--doux); }
 .champ input, .champ select { font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid var(--trait);
   border-radius: 8px; background: var(--fond); color: var(--texte); width: 100%; min-width: 0; }
+.saisie-cle { font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid var(--trait); border-radius: 8px;
+  background: var(--fond); color: var(--texte); flex: 1; min-width: 200px; }
 .ajout-photo { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .ajout-photo select { font: inherit; padding: 8px 10px; border: 1px solid var(--trait); border-radius: 8px;
   background: var(--carte); color: var(--texte); }
@@ -487,6 +489,7 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 15px; padding:
 <script>
 const D = JSON.parse(document.getElementById("donnees").textContent);
 const IA = __IA__;             // vrai quand serveur.py peut appeler Claude
+const MODELES = __MODELES__;   // nom court → accessible avec la clé (true/false), vide si non vérifié
 const SERVEUR = __SERVEUR__;   // vrai quand la page est servie par serveur.py (prise de photo possible)
 const COLLECTION = __COLLECTION__;   // mention portée par chaque fiche (mineraux.COLLECTION)
 const $ = s => document.querySelector(s);
@@ -1758,11 +1761,65 @@ function imprimerInventaire(liste) {
   window.print();
 }
 
+// --- Réglages : clés API (mode serveur, saisie sur le Mac seulement) ------------------------------
+async function ouvrirReglages() {
+  const dlg = $("#dlg");
+  const etat = await api("api/reglages");
+  const SOURCES = { environnement: "définie par une variable d'environnement", trousseau: "enregistrée dans le trousseau macOS",
+                    fichier: "enregistrée dans ~/.config/collection-mineraux (lisible par vous seul)" };
+  const message = el("p", { className: "note", role: "status" });
+  const LIENS = { anthropic: ["https://console.anthropic.com/settings/keys", "console.anthropic.com"],
+                  mindat: ["https://www.mindat.org/a/api", "mindat.org"] };
+  const ROLES = { anthropic: "Reconnaissance des pièces et cadrage des photos (payant, à l'usage).",
+                  mindat: "Fiches complètes, optique comprise (gratuite, sur demande). Sans elle : Wikidata." };
+  const blocCle = nom => {
+    const c = etat.cles[nom];
+    const saisie = el("input", { type: "password", autocomplete: "off", spellcheck: false,
+      placeholder: nom === "anthropic" ? "sk-ant-…" : "clé Mindat", className: "saisie-cle",
+      ariaLabel: nom === "anthropic" ? "Clé API Anthropic" : "Clé API Mindat" });
+    const envoyer = corps => async () => {
+      message.textContent = corps.effacer ? "Effacement…" : nom === "anthropic" ? "Vérification auprès d'Anthropic…" : "Enregistrement…";
+      try { const r = await api(`api/cle?service=${nom}`, corps); saisie.value = "";
+            sessionStorage.setItem("reglages-message", r.message); location.hash = ""; location.reload(); }
+      catch (err) { message.textContent = err.message; }
+    };
+    return el("section", {},
+      el("h3", { textContent: nom === "anthropic" ? "Clé API Anthropic (Claude)" : "Clé API Mindat" }),
+      el("p", { className: "note", textContent: ROLES[nom] + " " },
+        "Obtenir une clé : ", el("a", { href: LIENS[nom][0], target: "_blank", rel: "noopener", textContent: LIENS[nom][1] }), "."),
+      el("p", { textContent: c.source ? `Clé ${SOURCES[c.source]} (${c.fin}).` : "Aucune clé." }),
+      etat.local ? el("div", { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center" }, saisie,
+        el("button", { type: "button", className: "action", textContent: c.source ? "Remplacer" : "Enregistrer",
+          onclick: () => envoyer({ cle: saisie.value })() }),
+        c.source && c.source !== "environnement" ? boutonAction("Effacer", envoyer({ effacer: true }), { confirmer: "Confirmer ?" }) : null)
+      : null);
+  };
+  const modeles = Object.entries(etat.modeles).map(([nom, m]) =>
+    [nom, m.id, m.accessible === true ? "oui" : m.accessible === false ? "non : repli sur un autre modèle" : "non vérifié"]);
+  dlg.replaceChildren(el("div", { className: "det" },
+    el("div", { className: "det-tete" }, el("h2", { textContent: "Réglages" }),
+      el("button", { className: "fermer", type: "button", textContent: "✕", ariaLabel: "Fermer", onclick: () => dlg.close() })),
+    etat.local ? null : el("p", { textContent: "Les clés ne se saisissent que sur le Mac, à l'adresse http://127.0.0.1:… affichée par serveur.py : " +
+      "sur le Wi-Fi la connexion n'est pas chiffrée, une clé y circulerait en clair." }),
+    etat.sdk ? null : el("p", { textContent: "SDK anthropic absent : relancer le serveur avec « .venv/bin/python serveur.py » (voir installer.py)." }),
+    blocCle("anthropic"), blocCle("mindat"), message,
+    el("section", {}, el("h3", { textContent: "Modèles Claude" }),
+      tableau(["Usage", "Identifiant", "Accessible avec la clé"], modeles.map(([nom, id, acces]) =>
+        [{ sonnet: "Sonnet : reconnaissance, cadrage", opus: "Opus : pièce difficile", haiku: "Haiku : dernier repli" }[nom] || nom, id, acces])),
+      el("p", { className: "note", textContent: "Si un modèle n'est pas accessible (organisation qui le restreint, modèle retiré), " +
+        "l'appel passe au suivant : Sonnet, puis Opus, puis Haiku. Un identifiant se remplace dans reglages.json (« modeles »)." })),
+    el("p", { className: "note", textContent: "La clé n'est jamais écrite dans le dossier de la collection : elle ne part ni dans git ni dans la sauvegarde." })));
+  const m = sessionStorage.getItem("reglages-message");
+  if (m) { message.textContent = m; sessionStorage.removeItem("reglages-message"); }
+  if (!dlg.open) dlg.showModal();
+}
+
 // --- Reconnaissance par l'IA (mode serveur) ---------------------------------
 function blocIA(s) {
   if (!s.photos.length) return null;
-  if (!IA) return el("p", { className: "note",
-    textContent: "Reconnaissance IA indisponible : lancer « .venv/bin/python serveur.py » avec ANTHROPIC_API_KEY définie." });
+  if (!IA) return el("p", { className: "note" },
+    "Reconnaissance IA indisponible : il faut une clé API Anthropic. ",
+    el("button", { type: "button", className: "petit", textContent: "⚙ Réglages", onclick: ouvrirReglages }));
   const etat = el("span", { className: "note" });
   const deja = s.propositions.length || s.especes.some(e => e.principale);
   const b = el("button", { type: "button", className: "action secondaire",
@@ -1781,6 +1838,8 @@ function blocIA(s) {
     } catch (err) { b.disabled = bOpus.disabled = false; etat.textContent = `Échec : ${err.message}`; }
   };
   b.onclick = lancer("sonnet"); bOpus.onclick = lancer("opus");
+  if (MODELES.opus === false) bOpus.hidden = true;        // la clé n'a pas accès à Opus
+  if (MODELES.sonnet === false) b.title = "Sonnet inaccessible avec cette clé : un autre modèle sera utilisé";
   const der = s.derniere_analyse;
   const vide = der && !der.hypotheses && !s.propositions.length && !s.especes.some(e => e.principale)
     ? el("p", { className: "note", style: "flex-basis:100%;margin:0",
@@ -1904,6 +1963,7 @@ if (!SERVEUR) $("#stats").after(el("p", { className: "note", style: "margin-top:
     "et ouvrir l'adresse qu'il affiche (sur le Mac ou l'iPhone)." }));
 $("#stats").after(el("div", { style: "display:flex;flex-wrap:wrap;gap:8px;margin-top:10px" },
   SERVEUR ? el("button", { type: "button", className: "action", textContent: "＋ Nouveau spécimen", onclick: nouveauSpecimen }) : null,
+  SERVEUR ? el("button", { type: "button", className: "action secondaire", textContent: "⚙ Réglages", onclick: ouvrirReglages }) : null,
   el("button", { type: "button", className: "action secondaire", textContent: "🏷 Étiquettes des spécimens affichés",
     onclick: () => imprimerEtiquettes(filtres()) })));
 rendre();
@@ -1913,6 +1973,7 @@ if (location.hash === "#souhaits") { basculer("souhaits"); history.replaceState(
 const [numCible, modeCible] = decodeURIComponent(location.hash.slice(1)).split(":");
 const cible = D.find(s => s.numero === numCible);
 if (cible) ouvrir(cible, SERVEUR && modeCible === "modifier");
+else if (SERVEUR && sessionStorage.getItem("reglages-message")) ouvrirReglages();
 $("#dlg").addEventListener("close", () => history.replaceState(null, "", location.pathname));
 </script>
 </body>
@@ -1920,9 +1981,9 @@ $("#dlg").addEventListener("close", () => history.replaceState(null, "", locatio
 """
 
 
-def construire_page(serveur=False, ia=False):
+def construire_page(serveur=False, ia=False, modeles=None):
     """HTML complet ; serveur=True ajoute la prise de photo et la création de spécimen (serveur.py),
-    ia=True le bouton de reconnaissance."""
+    ia=True le bouton de reconnaissance ; modeles : accès de la clé à chaque modèle (nom court → bool)."""
     with connexion() as con:
         specimens, voulus = donnees(con), souhaits(con)
     # « <!-- » + « <script » dans une donnée fausserait l'analyse HTML du bloc JSON ; \u0021 reste du JSON valide
@@ -1931,6 +1992,7 @@ def construire_page(serveur=False, ia=False):
     page = (PAGE.replace("__SERVEUR__", "true" if serveur else "false")
             .replace("__STRUNZ__", json.dumps({"classes": CLASSES_STRUNZ, "divisions": DIVISIONS}, ensure_ascii=False))
             .replace("__COLLECTION__", json.dumps(COLLECTION, ensure_ascii=False).replace("</", "<\\/"))
+            .replace("__MODELES__", json.dumps(modeles or {}))
             .replace("__IA__", "true" if ia else "false"))
     # les données en dernier et en une seule passe : un « __IA__ » ou un « __SOUHAITS__ » écrit dans une note reste du texte
     return re.sub(r"__(DONNEES|SOUHAITS)__", lambda m: blocs[m[1]], page), len(specimens)

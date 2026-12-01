@@ -2,7 +2,7 @@
 """Sert la galerie sur le réseau local, avec prise de photo depuis l'iPhone.
 
   python3 serveur.py              # puis ouvrir sur l'iPhone l'adresse affichée (même Wi-Fi)
-  .venv/bin/python serveur.py     # idem, avec le bouton « Reconnaître (IA) » (ANTHROPIC_API_KEY requise)
+  .venv/bin/python serveur.py     # idem, avec le bouton « Reconnaître (IA) » (clé Anthropic requise : ⚙ Réglages)
 
 La page est régénérée depuis la base à chaque chargement. L'adresse contient un jeton :
 sans lui, personne d'autre sur le Wi-Fi ne peut lire ni écrire. Le jeton est gardé dans
@@ -40,8 +40,28 @@ try:                                    # présent seulement dans .venv
 except ImportError:
     anthropic = None
 
-CLE_MINDAT = os.environ.get("MINDAT_API_KEY")
-IA = anthropic is not None and bool(os.environ.get("ANTHROPIC_API_KEY"))
+import cles
+
+# Clés lues à chaque usage : une clé saisie dans ⚙ Réglages vaut sans redémarrer le serveur
+cle_mindat = lambda: os.environ.get("MINDAT_API_KEY")
+ia = lambda: anthropic is not None and bool(os.environ.get("ANTHROPIC_API_KEY"))
+ACCES_MODELES = {}      # nom court → True/False, d'après la liste des modèles de la clé (vérifiée en arrière-plan)
+
+
+def verifier_modeles(journal=print):
+    """Note quels modèles la clé Anthropic peut appeler ; le bouton d'un modèle inaccessible est masqué."""
+    ACCES_MODELES.clear()
+    if not ia():
+        return
+    try:
+        dispo = cles.modeles_accessibles()
+    except Exception as e:          # réseau absent, clé refusée : on n'en déduit rien, les appels se replieront
+        journal(f"modèles accessibles : vérification impossible ({e})")
+        return
+    ACCES_MODELES.update({nom: ident in dispo for nom, ident in MODELES.items()})
+    manquants = [nom for nom, ok in ACCES_MODELES.items() if not ok]
+    if manquants:
+        journal("modèles inaccessibles avec cette clé : " + ", ".join(manquants) + " (repli automatique)")
 EFFORT_IA = "high"
 EN_COURS, VERROU = set(), threading.Lock()      # une seule reconnaissance à la fois par spécimen
 VERROU_FICHES = threading.Lock()                # une seule recherche de fiches à la fois
@@ -94,7 +114,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if not self.autorise():
             return self.repondre(403, "Accès refusé : ouvrir l'adresse complète (avec ?t=…) affichée par serveur.py.")
         if url.path in ("/", "/galerie.html"):
-            html, _ = construire_page(serveur=True, ia=IA)
+            html, _ = construire_page(serveur=True, ia=ia(), modeles=ACCES_MODELES)
             return self.repondre(200, html, "text/html; charset=utf-8")
         if url.path.startswith("/photos/"):
             try:
@@ -180,6 +200,29 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 if not isinstance(corps, dict):
                     raise ValueError("objet JSON attendu")
                 return self.amelioration(int(q["id"]), "recadrer", corps)
+            if url.path == "/api/reglages":
+                return self.repondre(200, json.dumps(self.etat_reglages()), "application/json")
+            if url.path == "/api/cle":
+                if not self.depuis_le_mac():
+                    return self.repondre(403, "Les clés ne se saisissent que sur le Mac lui-même, à l'adresse "
+                                              "http://127.0.0.1 : sur le Wi-Fi, la connexion n'est pas chiffrée.")
+                service = q.get("service")
+                if service not in cles.VARIABLES:
+                    return self.repondre(400, f"Service inconnu : {service}")
+                taille = int(self.headers.get("Content-Length", 0))
+                corps = json.loads(self.rfile.read(min(taille, 2_000)) or b"{}")
+                if not isinstance(corps, dict):
+                    raise ValueError("objet JSON attendu")
+                try:
+                    message = cles.effacer(service) if corps.get("effacer") else cles.enregistrer(service, corps.get("cle"))
+                except (ValueError, OSError) as e:
+                    return self.repondre(400, str(e))
+                if service == "anthropic":
+                    verifier_modeles(lambda m: self.log_message("%s", m))
+                else:
+                    self.fiches_en_arriere_plan()
+                self.log_message("clé %s : %s", service, "effacée" if corps.get("effacer") else "enregistrée")
+                return self.repondre(200, json.dumps({"message": message, **self.etat_reglages()}), "application/json")
             if url.path == "/api/reconnaitre":
                 modele = q.get("modele", MODELE_DEFAUT)
                 if modele not in MODELES:
@@ -202,13 +245,22 @@ class Gestionnaire(BaseHTTPRequestHandler):
         self.repondre(404, "Introuvable.")
 
 
+    def depuis_le_mac(self):
+        return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+    def etat_reglages(self):
+        """État des clés (jamais leur valeur : la fin seulement) et des modèles, pour ⚙ Réglages."""
+        return {"local": self.depuis_le_mac(), "sdk": anthropic is not None, "trousseau": cles.TROUSSEAU,
+                "cles": {n: {"source": cles.source(n), "fin": cles.masque(n)} for n in cles.VARIABLES},
+                "modeles": {nom: {"id": ident, "accessible": ACCES_MODELES.get(nom)} for nom, ident in MODELES.items()}}
+
     def fiches_en_arriere_plan(self):
         """Fiche gemmologique des espèces nouvellement saisies (Mindat, sinon Wikidata), sans faire
         attendre l'enregistrement : elle apparaît au prochain affichage de la page."""
         def tache():
             with VERROU_FICHES:
                 with connexion() as con:
-                    completer(con, CLE_MINDAT, journal=lambda m: self.log_message("fiche : %s", m))
+                    completer(con, cle_mindat(), journal=lambda m: self.log_message("fiche : %s", m))
                 with connexion() as con:        # localités nouvelles : position pour la carte
                     geocoder(con, journal=lambda m: self.log_message("carte : %s", m))
         threading.Thread(target=tache, daemon=True).start()
@@ -234,7 +286,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
                     r = recadrer_photo(con, photo_id, [corps["x0"], corps["y0"], corps["x1"], corps["y1"]],
                                        noir=bool(corps.get("noir", True)), journal=journal)
                 else:
-                    r = ameliorer_photo(con, photo_id, anthropic.Anthropic() if IA else None, journal=journal)
+                    r = ameliorer_photo(con, photo_id, anthropic.Anthropic() if ia() else None, journal=journal)
         except (ValueError, OSError) as e:
             return self.repondre(400, str(e))
         except KeyError as e:
@@ -248,9 +300,9 @@ class Gestionnaire(BaseHTTPRequestHandler):
         return self.repondre(200, json.dumps({"photo": r and r[1], "operations": r and r[2]}), "application/json")
 
     def reconnaissance(self, numero, modele=MODELE_DEFAUT):
-        if not IA:
-            return self.repondre(400, "Reconnaissance indisponible : lancer « .venv/bin/python serveur.py » "
-                                      "avec ANTHROPIC_API_KEY définie.")
+        if not ia():
+            return self.repondre(400, "Reconnaissance indisponible : " + ("ajouter une clé Anthropic dans ⚙ Réglages (sur le Mac)."
+                                      if anthropic else "lancer « .venv/bin/python serveur.py »."))
         with VERROU:
             if numero in EN_COURS:
                 return self.repondre(409, "Reconnaissance déjà en cours pour ce spécimen.")
@@ -265,7 +317,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 else:
                     try:
                         r, origines, usage, avertissement = traiter(anthropic.Anthropic(), con, s, photos,
-                                                                    EFFORT_IA, CLE_MINDAT, tmp, modele)
+                                                                    EFFORT_IA, cle_mindat(), tmp, modele)
                     except Exception as e:
                         self.log_message("reconnaissance %s : échec %s", numero, e)
                         echec = (502, f"Échec de la reconnaissance — {type(e).__name__}: {e}")
@@ -308,10 +360,11 @@ def main():
         print(f"  http://{adresse_locale()}:{a.port}/?t={JETON}")
         if nom:
             print(f"  http://{nom}.local:{a.port}/?t={JETON}")
-    print("Reconnaissance IA : " + ("active" if IA else
+    print("Reconnaissance IA : " + ("active" if ia() else
           "inactive (" + ("SDK anthropic absent : lancer avec .venv/bin/python" if anthropic is None
-                          else "ANTHROPIC_API_KEY non définie") + ")"))
-    print("Fiches gemmologiques : " + ("Mindat" if CLE_MINDAT else "Wikidata, sans optique (MINDAT_API_KEY non définie)"))
+                          else "clé Anthropic absente : ⚙ Réglages ou python3 cles.py anthropic") + ")"))
+    print("Fiches gemmologiques : " + ("Mindat" if cle_mindat() else "Wikidata, sans optique (clé Mindat absente)"))
+    threading.Thread(target=verifier_modeles, daemon=True).start()
     print(f"Sauvegarde : {CIBLE} (au démarrage, chaque heure si la base change, et à l'arrêt)")
     print("Ctrl-C pour arrêter.", flush=True)
     arret = threading.Event()

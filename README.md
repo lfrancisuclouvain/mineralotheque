@@ -37,11 +37,27 @@ python3 installer.py
 
 Il crée ensuite l'environnement Python (`.venv`, avec anthropic et Pillow) et la base. Les réponses vont dans `reglages.json`, qui n'est pas publié (modèle : `reglages.exemple.json`). Relancer `python3 installer.py` change un réglage sans toucher à la base ni aux photos. Un nouveau préfixe ne renumérote pas les spécimens existants. Sans questions : `python3 installer.py --oui --nom "…" --prefixe ABC- --sauvegarde ~/Sauvegarde`.
 
-Les clés API se donnent par variables d'environnement, jamais dans un fichier du dépôt :
+### Clés API
 
-```bash
-export ANTHROPIC_API_KEY=...
-export MINDAT_API_KEY=...        # facultatif
+Deux clés facultatives :
+
+- **Anthropic** : reconnaissance des pièces et cadrage des photos, payante à l'usage ([console.anthropic.com](https://console.anthropic.com/settings/keys)) ;
+- **Mindat** : fiches complètes, optique comprise, gratuite sur demande. Sans elle, les fiches viennent de Wikidata.
+
+Trois façons de les saisir :
+
+- `installer.py` les propose à la fin de l'installation ;
+- dans la galerie, le bouton **⚙ Réglages**, depuis le Mac seulement (`http://127.0.0.1:…`). Depuis l'iPhone, la saisie est refusée : la connexion Wi-Fi n'est pas chiffrée ;
+- en ligne de commande : `.venv/bin/python cles.py anthropic` (la saisie ne s'affiche pas).
+
+La clé Anthropic est vérifiée auprès de l'API avant d'être gardée. Les clés vont dans le trousseau macOS (hors macOS : `~/.config/collection-mineraux/cles.json`, lisible par l'utilisateur seul), jamais dans le dossier de la collection. Elles ne partent donc ni dans git ni dans la sauvegarde. Une variable d'environnement (`ANTHROPIC_API_KEY`, `MINDAT_API_KEY`) reste prioritaire.
+
+### Modèles Claude
+
+La reconnaissance utilise Sonnet par défaut ; Opus est proposé pour une pièce difficile ; le cadrage des photos utilise Sonnet. Si la clé n'a pas accès au modèle demandé (organisation qui le restreint, modèle retiré), l'appel passe au suivant : Sonnet, puis Opus, puis Haiku. Le modèle réellement utilisé est noté avec chaque proposition. Le bouton Opus disparaît quand la clé n'y a pas accès. Quand Anthropic renomme un modèle, l'identifiant se remplace dans `reglages.json` :
+
+```json
+"modeles": {"sonnet": "claude-sonnet-…", "opus": "claude-opus-…", "haiku": "claude-haiku-…"}
 ```
 
 ## Utilisation

@@ -33,6 +33,10 @@ import urllib.parse
 from datetime import date
 from pathlib import Path
 
+import cles
+
+cles.appliquer()        # clés API saisies par l'utilisateur (trousseau) → environnement, si aucune variable n'est définie
+
 RACINE = Path(__file__).resolve().parent
 BASE = RACINE / "collection.sqlite"
 PHOTOS = RACINE / "photos"

@@ -9,8 +9,8 @@ Pose trois questions, en proposant les valeurs actuelles s'il y en a :
   - le préfixe des numéros de catalogue (MIN- → MIN-0001) ;
   - le dossier de sauvegarde (copies de la base, archive des photos originales).
 Les réponses vont dans reglages.json (non publié). Relancer le script pour changer un réglage :
-la base et les photos sont conservées. Les clés API ne sont jamais demandées ici : elles se
-donnent par variables d'environnement (voir la fin de l'installation).
+la base et les photos sont conservées. Propose enfin de saisir les clés API (Anthropic, Mindat) :
+elles vont dans le trousseau macOS, jamais dans le dossier de la collection (voir cles.py).
 """
 import argparse
 import json
@@ -118,14 +118,20 @@ def main():
         python = VENV / "bin/python"
     subprocess.run([str(python), str(RACINE / "mineraux.py"), "init"], check=True)
 
+    for service, usage in (("anthropic", "reconnaissance des pièces, cadrage des photos ; payante à l'usage"),
+                           ("mindat", "fiches Mindat complètes ; gratuite, sur demande")):
+        etat = subprocess.run([str(python), str(RACINE / "cles.py")], capture_output=True, text=True).stdout
+        deja = any(l.startswith(service) and "absente" not in l for l in etat.splitlines())
+        if inter and oui(f"{'Remplacer la' if deja else 'Saisir une'} clé API {service.capitalize()} ({usage}) ?",
+                         defaut=not deja, interactif=inter):
+            subprocess.run([str(python), str(RACINE / "cles.py"), service])     # la saisie ne s'affiche pas
+
     lancer = ".venv/bin/python" if python.parent.parent == VENV else "python3"
     print(f"""
 Installation terminée.
   Lancer la galerie (Wi-Fi de la maison) : {lancer} serveur.py
   Sur ce Mac seulement :                  {lancer} serveur.py --hote 127.0.0.1
-Facultatif, à mettre dans ~/.zshrc (jamais dans un fichier du dépôt) :
-  export ANTHROPIC_API_KEY=...   # reconnaissance des pièces, cadrage des photos
-  export MINDAT_API_KEY=...      # fiches Mindat complètes
+Clés API : bouton ⚙ Réglages de la galerie (sur le Mac), ou {lancer} cles.py anthropic
 Changer un réglage plus tard : python3 installer.py""")
 
 

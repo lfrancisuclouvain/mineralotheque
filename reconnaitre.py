@@ -34,7 +34,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from mineraux import PHOTOS, connexion, photos_pour_ia, enregistrer_reconnaissance, mettre_a_jour_schema, specimen_par_numero
+from mineraux import REGLAGES, PHOTOS, connexion, photos_pour_ia, enregistrer_reconnaissance, mettre_a_jour_schema, specimen_par_numero
 
 # Sonnet par défaut (deux fois moins cher qu'Opus) ; Opus pour les pièces difficiles ; Haiku très bon marché
 # mais faible pour identifier un minéral sur photo. Tarifs entrée/sortie par million de jetons (11/2026).
@@ -42,6 +42,31 @@ MODELES = {"sonnet": "claude-sonnet-5-5",      # 2 $ / 10 $
            "opus": "claude-opus-5-5",          # 4 $ / 20 $
            "haiku": "claude-haiku-5-5"}        # 0,10 $ / 0,50 $ ; pas de repli côté serveur
 MODELE_DEFAUT = "sonnet"
+# Identifiants remplaçables dans reglages.json (« modeles »), quand Anthropic retire ou renomme un modèle
+MODELES.update({k: v for k, v in REGLAGES.get("modeles", {}).items() if k in MODELES and v})
+# Si la clé n'a pas accès au modèle demandé (organisation qui le restreint, modèle retiré), le suivant est essayé
+ORDRE_REPLI = {"opus": ["opus", "sonnet", "haiku"], "sonnet": ["sonnet", "opus", "haiku"], "haiku": ["haiku", "sonnet", "opus"]}
+INACCESSIBLES = set()   # identifiants refusés pendant cette session : pas de nouvel essai
+
+
+def creer_message(client, modele, repli_serveur=False, **requete):
+    """client.beta.messages.create sur le premier modèle accessible de ORDRE_REPLI[modele].
+    Renvoie (réponse, nom court du modèle réellement utilisé)."""
+    import anthropic
+    erreur = None
+    for nom in ORDRE_REPLI[modele]:
+        ident = MODELES[nom]
+        if ident in INACCESSIBLES:
+            continue
+        # En cas de refus du contenu, l'API relance sur le modèle de repli conseillé (Haiku n'en a pas)
+        options = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"} \
+            if repli_serveur and nom != "haiku" else {}
+        try:
+            return client.beta.messages.create(model=ident, **requete, **options), nom
+        except (anthropic.NotFoundError, anthropic.PermissionDeniedError) as e:
+            INACCESSIBLES.add(ident)
+            erreur = e
+    raise RuntimeError(f"aucun modèle Claude accessible avec cette clé ({erreur})")
 COTE_MAX_PX = 1568      # au-delà, l'API réduit l'image elle-même : on économise l'envoi
 MINDAT = "https://api.mindat.org/v1"
 
@@ -146,15 +171,12 @@ def reconnaitre(client, con, s, photos, effort, dossier_tmp, modele=MODELE_DEFAU
             "data": image_pour_api(PHOTOS / ph["chemin"], dossier_tmp)}})
     contenu.append({"type": "text", "text": fiche(con, s) + "\nIdentifie ce spécimen."})
 
-    # En cas de refus, l'API relance sur le modèle de repli conseillé (Haiku n'en a pas)
-    options_repli = {} if modele == "haiku" else {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
-    reponse = client.beta.messages.create(
-        model=MODELES[modele],
+    reponse, utilise = creer_message(
+        client, modele, repli_serveur=True,
         max_tokens=16000,
         system=SYSTEME,
         messages=[{"role": "user", "content": contenu}],
         output_config={"effort": effort, "format": FORMAT},
-        **options_repli,
     )
     if reponse.stop_reason == "refusal":
         raise RuntimeError(f"requête refusée ({getattr(reponse.stop_details, 'category', None)})")
@@ -162,7 +184,8 @@ def reconnaitre(client, con, s, photos, effort, dossier_tmp, modele=MODELE_DEFAU
         raise RuntimeError("réponse tronquée (max_tokens)")
     texte = next(b.text for b in reponse.content if b.type == "text")
     repli = any(getattr(it, "type", None) == "fallback_message" for it in (reponse.usage.iterations or []))
-    return json.loads(texte), reponse.model + (" (repli)" if repli else ""), reponse.usage
+    note = " (repli)" if repli else f" (à la place de {modele}, inaccessible)" if utilise != modele else ""
+    return json.loads(texte), reponse.model + note, reponse.usage
 
 
 # --- Mindat ------------------------------------------------------------------
