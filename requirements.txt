@@ -1,0 +1,3 @@
+# Facultatives : la gestion de base et la galerie n'utilisent que la bibliothèque standard.
+anthropic>=2.4      # reconnaissance par Claude, cadrage des photos
+Pillow>=11          # amélioration des photos

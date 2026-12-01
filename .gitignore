@@ -1,0 +1,21 @@
+# Données personnelles : jamais publiées
+collection.sqlite
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+photos/
+galerie.html
+.jeton
+reglages.json
+sauvegarde_avant_*/
+
+# Modules et scripts locaux, non publiés
+local_commandes.py
+erocks_extraire.js
+
+# Fichiers produits
+.venv/
+__pycache__/
+outils/detourer
+.DS_Store

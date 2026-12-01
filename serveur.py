@@ -1,0 +1,348 @@
+#!/usr/bin/env python3
+"""Sert la galerie sur le réseau local, avec prise de photo depuis l'iPhone.
+
+  python3 serveur.py              # puis ouvrir sur l'iPhone l'adresse affichée (même Wi-Fi)
+  .venv/bin/python serveur.py     # idem, avec le bouton « Reconnaître (IA) » (ANTHROPIC_API_KEY requise)
+
+La page est régénérée depuis la base à chaque chargement. L'adresse contient un jeton :
+sans lui, personne d'autre sur le Wi-Fi ne peut lire ni écrire. Le jeton est gardé dans
+.jeton ; le supprimer en crée un nouveau (révoque les anciens liens). À n'utiliser que
+sur un réseau de confiance (chez soi), pas sur un Wi-Fi public : la connexion est en HTTP.
+Ctrl-C pour arrêter.
+"""
+import argparse
+import json
+import mimetypes
+import os
+import secrets
+import socket
+import sqlite3
+import subprocess
+import tempfile
+import threading
+import urllib.parse
+from http import cookies
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from galerie import construire_page
+from mineraux import (PHOTOS, RACINE, ajouter_photo, connexion, mettre_a_jour_schema, modifier_specimen, numero_suivant,
+                      specimen_par_numero, supprimer_photo, supprimer_specimen, valider_origine_id,
+                      valider_proposition, rejeter_proposition, rejeter_origine_id, modifier_legende, photos_pour_ia, choisir_principale,
+                      ajouter_souhait, retirer_souhait)
+from localites import geocoder
+from proprietes import completer
+from reconnaitre import MODELE_DEFAUT, MODELES, traiter
+from sauvegarde import BASE, CIBLE, sauvegarder
+
+try:                                    # présent seulement dans .venv
+    import anthropic
+except ImportError:
+    anthropic = None
+
+CLE_MINDAT = os.environ.get("MINDAT_API_KEY")
+IA = anthropic is not None and bool(os.environ.get("ANTHROPIC_API_KEY"))
+EFFORT_IA = "high"
+EN_COURS, VERROU = set(), threading.Lock()      # une seule reconnaissance à la fois par spécimen
+VERROU_FICHES = threading.Lock()                # une seule recherche de fiches à la fois
+
+FICHIER_JETON = RACINE / ".jeton"
+TAILLE_MAX = 50 * 1024 * 1024
+EXTENSIONS = {"image/jpeg": ".jpg", "image/heic": ".heic", "image/heif": ".heif",
+              "image/png": ".png", "image/webp": ".webp"}
+
+
+def jeton():
+    if not FICHIER_JETON.exists():
+        FICHIER_JETON.write_text(secrets.token_urlsafe(12))
+        FICHIER_JETON.chmod(0o600)
+    return FICHIER_JETON.read_text().strip()
+
+
+JETON = jeton()
+
+
+def egal(a, b):
+    """Comparaison à temps constant ; en octets, car compare_digest refuse les chaînes non ASCII (TypeError)."""
+    return secrets.compare_digest(a.encode(), b.encode())
+
+
+class Gestionnaire(BaseHTTPRequestHandler):
+    def repondre(self, code, corps, type_="text/plain; charset=utf-8", entetes=()):
+        donnees = corps.encode() if isinstance(corps, str) else corps
+        self.send_response(code)
+        self.send_header("Content-Type", type_)
+        self.send_header("Content-Length", str(len(donnees)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in entetes:
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(donnees)
+
+    def autorise(self):
+        biscuit = cookies.SimpleCookie(self.headers.get("Cookie", ""))
+        return "jeton" in biscuit and egal(biscuit["jeton"].value, JETON)
+
+    def do_GET(self):
+        url = urllib.parse.urlsplit(self.path)
+        q = urllib.parse.parse_qs(url.query)
+        if q.get("t") and egal(q["t"][0], JETON):
+            # Premier accès avec le jeton : on le pose en cookie et on le retire de l'adresse
+            return self.repondre(303, "", entetes=[
+                ("Set-Cookie", f"jeton={JETON}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"),
+                ("Location", url.path or "/")])
+        if not self.autorise():
+            return self.repondre(403, "Accès refusé : ouvrir l'adresse complète (avec ?t=…) affichée par serveur.py.")
+        if url.path in ("/", "/galerie.html"):
+            html, _ = construire_page(serveur=True, ia=IA)
+            return self.repondre(200, html, "text/html; charset=utf-8")
+        if url.path.startswith("/photos/"):
+            try:
+                chemin = (RACINE / urllib.parse.unquote(url.path.lstrip("/"))).resolve()
+            except ValueError:          # octet NUL dans l'adresse
+                return self.repondre(404, "Introuvable.")
+            if chemin.is_relative_to(PHOTOS.resolve()) and chemin.is_file():
+                return self.repondre(200, chemin.read_bytes(),
+                                     mimetypes.guess_type(chemin.name)[0] or "application/octet-stream")
+        self.repondre(404, "Introuvable.")
+
+    def do_POST(self):
+        if not self.autorise():
+            return self.repondre(403, "Accès refusé.")
+        url = urllib.parse.urlsplit(self.path)
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+        try:
+            if url.path == "/api/photo":
+                taille = int(self.headers.get("Content-Length", 0))
+                if not 0 < taille <= TAILLE_MAX:
+                    return self.repondre(413, "Photo absente ou trop lourde.")
+                ext = EXTENSIONS.get(self.headers.get("Content-Type", "").split(";")[0].strip(), ".jpg")
+                with tempfile.TemporaryDirectory() as tmp:
+                    f = Path(tmp) / f"envoi{ext}"
+                    f.write_bytes(self.rfile.read(taille))
+                    with connexion() as con:
+                        r = ajouter_photo(con, q["numero"], f, eclairage=q.get("eclairage"),
+                                          echelle=q.get("echelle") == "1")
+                self.log_message("photo %s -> %s", q["numero"], r and r[1])
+                return self.repondre(200, json.dumps({"photo": r and r[1], "doublon": r is None}),
+                                     "application/json")
+            if url.path == "/api/modifier":
+                taille = int(self.headers.get("Content-Length", 0))
+                champs = json.loads(self.rfile.read(min(taille, 200_000)) or b"{}")
+                if not isinstance(champs, dict):
+                    raise ValueError("objet JSON attendu")
+                with connexion() as con:
+                    modifier_specimen(con, q["numero"], champs)
+                self.fiches_en_arriere_plan()
+                self.log_message("fiche %s modifiée", q["numero"])
+                return self.repondre(200, "{}", "application/json")
+            if url.path in ("/api/photo/legende", "/api/souhait"):
+                taille = int(self.headers.get("Content-Length", 0))
+                corps = json.loads(self.rfile.read(min(taille, 20_000)) or b"{}")
+                if not isinstance(corps, dict):
+                    raise ValueError("objet JSON attendu")
+                with connexion() as con:
+                    if url.path == "/api/photo/legende":
+                        modifier_legende(con, int(q["id"]), corps.get("legende"))
+                    else:
+                        ajouter_souhait(con, corps["nom"], corps.get("variete"), corps.get("priorite"),
+                                        corps.get("budget"), corps.get("devise"), corps.get("notes"))
+                if url.path == "/api/souhait":       # fiche de l'espèce voulue : classe, groupe d'espace
+                    self.fiches_en_arriere_plan()
+                self.log_message("%s %s", url.path, q)
+                return self.repondre(200, "{}", "application/json")
+            actions = {
+                "/api/souhait/retirer": lambda con: retirer_souhait(con, int(q["id"])),
+                "/api/valider": lambda con: valider_proposition(con, int(q["id"])),
+                "/api/valider-origine": lambda con: valider_origine_id(con, int(q["id"])),
+                "/api/rejeter": lambda con: (rejeter_proposition(con, numero=q["numero"]) if "numero" in q
+                                             else rejeter_proposition(con, int(q["id"]))),
+                "/api/rejeter-origine": lambda con: (rejeter_origine_id(con, numero=q["numero"]) if "numero" in q
+                                                     else rejeter_origine_id(con, int(q["id"]))),
+                "/api/photo/supprimer": lambda con: supprimer_photo(con, int(q["id"])),
+                "/api/photo/principale": lambda con: choisir_principale(con, int(q["id"])),
+                "/api/specimen/supprimer": lambda con: supprimer_specimen(con, q["numero"]),
+            }
+            if url.path in actions:
+                with connexion() as con:
+                    actions[url.path](con)
+                if url.path == "/api/valider-origine":      # nouvelle localité : la placer sur la carte
+                    self.fiches_en_arriere_plan()
+                self.log_message("%s %s", url.path, q)
+                return self.repondre(200, "{}", "application/json")
+            if url.path == "/api/photo/ameliorer":
+                return self.amelioration(int(q["id"]))
+            if url.path == "/api/photo/annuler":
+                return self.amelioration(int(q["id"]), "annuler")
+            if url.path == "/api/photo/recadrer":
+                taille = int(self.headers.get("Content-Length", 0))
+                corps = json.loads(self.rfile.read(min(taille, 2_000)) or b"{}")
+                if not isinstance(corps, dict):
+                    raise ValueError("objet JSON attendu")
+                return self.amelioration(int(q["id"]), "recadrer", corps)
+            if url.path == "/api/reconnaitre":
+                modele = q.get("modele", MODELE_DEFAUT)
+                if modele not in MODELES:
+                    return self.repondre(400, f"Modèle inconnu : {modele}")
+                return self.reconnaissance(q["numero"], modele)
+            if url.path == "/api/specimen":
+                with connexion() as con:
+                    numero = numero_suivant(con)
+                    con.execute("INSERT INTO specimen(numero) VALUES (?)", (numero,))
+                self.log_message("spécimen %s créé", numero)
+                return self.repondre(200, json.dumps({"numero": numero}), "application/json")
+        except SystemExit as e:          # specimen_par_numero : spécimen inconnu
+            return self.repondre(400, str(e))
+        except KeyError as e:
+            return self.repondre(400, f"Paramètre manquant : {e}")
+        except ValueError as e:          # valeur invalide, identifiant inconnu, JSON illisible
+            return self.repondre(400, str(e))
+        except sqlite3.IntegrityError as e:     # contrainte du schéma (qualité hors 1-5, type inconnu…)
+            return self.repondre(400, f"Valeur refusée par la base : {e}")
+        self.repondre(404, "Introuvable.")
+
+
+    def fiches_en_arriere_plan(self):
+        """Fiche gemmologique des espèces nouvellement saisies (Mindat, sinon Wikidata), sans faire
+        attendre l'enregistrement : elle apparaît au prochain affichage de la page."""
+        def tache():
+            with VERROU_FICHES:
+                with connexion() as con:
+                    completer(con, CLE_MINDAT, journal=lambda m: self.log_message("fiche : %s", m))
+                with connexion() as con:        # localités nouvelles : position pour la carte
+                    geocoder(con, journal=lambda m: self.log_message("carte : %s", m))
+        threading.Thread(target=tache, daemon=True).start()
+
+    def amelioration(self, photo_id, mode="ameliorer", corps=None):
+        """Version recadrée et corrigée d'une photo (l'original reste) ; sans clé API, correction seule.
+        mode « recadrer » : cadre tracé à la main (corps : x0, y0, x1, y1, noir) ; « annuler » : version précédente."""
+        try:
+            from ameliorer import ameliorer_photo, annuler_retouche, recadrer_photo   # Pillow : présent dans .venv
+        except ImportError as e:
+            return self.repondre(400, f"Amélioration indisponible ({e}) : lancer « .venv/bin/python serveur.py ».")
+        cle = ("photo", photo_id)
+        with VERROU:
+            if cle in EN_COURS:
+                return self.repondre(409, "Amélioration déjà en cours pour cette photo.")
+            EN_COURS.add(cle)
+        try:
+            with connexion() as con:
+                journal = lambda m: self.log_message("amélioration : %s", m)
+                if mode == "annuler":
+                    r = annuler_retouche(con, photo_id, journal=journal)
+                elif mode == "recadrer":
+                    r = recadrer_photo(con, photo_id, [corps["x0"], corps["y0"], corps["x1"], corps["y1"]],
+                                       noir=bool(corps.get("noir", True)), journal=journal)
+                else:
+                    r = ameliorer_photo(con, photo_id, anthropic.Anthropic() if IA else None, journal=journal)
+        except (ValueError, OSError) as e:
+            return self.repondre(400, str(e))
+        except KeyError as e:
+            return self.repondre(400, f"Paramètre manquant : {e}")
+        except Exception as e:
+            self.log_message("amélioration %s : échec %s", photo_id, e)
+            return self.repondre(502, f"Échec de l'amélioration — {type(e).__name__}: {e}")
+        finally:
+            with VERROU:
+                EN_COURS.discard(cle)
+        return self.repondre(200, json.dumps({"photo": r and r[1], "operations": r and r[2]}), "application/json")
+
+    def reconnaissance(self, numero, modele=MODELE_DEFAUT):
+        if not IA:
+            return self.repondre(400, "Reconnaissance indisponible : lancer « .venv/bin/python serveur.py » "
+                                      "avec ANTHROPIC_API_KEY définie.")
+        with VERROU:
+            if numero in EN_COURS:
+                return self.repondre(409, "Reconnaissance déjà en cours pour ce spécimen.")
+            EN_COURS.add(numero)
+        echec = None            # la réponse d'échec part après la levée du verrou (sinon un nouvel appui immédiat reçoit 409)
+        try:
+            with connexion() as con, tempfile.TemporaryDirectory() as tmp:
+                s = specimen_par_numero(con, numero)
+                photos = photos_pour_ia(con, s["id"])
+                if not photos:
+                    echec = (400, "Aucune photo : en prendre une d'abord.")
+                else:
+                    try:
+                        r, origines, usage, avertissement = traiter(anthropic.Anthropic(), con, s, photos,
+                                                                    EFFORT_IA, CLE_MINDAT, tmp, modele)
+                    except Exception as e:
+                        self.log_message("reconnaissance %s : échec %s", numero, e)
+                        echec = (502, f"Échec de la reconnaissance — {type(e).__name__}: {e}")
+        finally:
+            with VERROU:
+                EN_COURS.discard(numero)
+        if echec:
+            return self.repondre(*echec)
+        self.log_message("reconnaissance %s : %d hypothèse(s), %d origine(s), %d + %d jetons", numero,
+                         len(r["propositions"]), len(origines), usage.input_tokens, usage.output_tokens)
+        return self.repondre(200, json.dumps({"propositions": len(r["propositions"]), "origines": len(origines),
+                                              "remarques": r.get("remarques"), "avertissement": avertissement},
+                                             ensure_ascii=False), "application/json")
+
+
+def adresse_locale():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))         # aucune donnée envoyée : sert à choisir l'interface
+            return s.getsockname()[0]
+        except OSError:
+            return "127.0.0.1"
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--port", type=int, default=8642)
+    ap.add_argument("--hote", default="0.0.0.0", help="127.0.0.1 pour n'ouvrir qu'au Mac lui-même")
+    a = ap.parse_args()
+    mettre_a_jour_schema()
+    serveur = ThreadingHTTPServer((a.hote, a.port), Gestionnaire)
+    nom = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True, text=True).stdout.strip()
+    if a.hote in ("127.0.0.1", "localhost"):     # écoute réservée au Mac : les adresses Wi-Fi ne répondraient pas
+        print("Galerie servie, sur ce Mac seulement. Ouvrir :")
+        print(f"  http://127.0.0.1:{a.port}/?t={JETON}")
+    else:
+        print("Galerie servie. Sur ce Mac :")
+        print(f"  http://127.0.0.1:{a.port}/?t={JETON}")
+        print("Sur l'iPhone (même Wi-Fi) :")
+        print(f"  http://{adresse_locale()}:{a.port}/?t={JETON}")
+        if nom:
+            print(f"  http://{nom}.local:{a.port}/?t={JETON}")
+    print("Reconnaissance IA : " + ("active" if IA else
+          "inactive (" + ("SDK anthropic absent : lancer avec .venv/bin/python" if anthropic is None
+                          else "ANTHROPIC_API_KEY non définie") + ")"))
+    print("Fiches gemmologiques : " + ("Mindat" if CLE_MINDAT else "Wikidata, sans optique (MINDAT_API_KEY non définie)"))
+    print(f"Sauvegarde : {CIBLE} (au démarrage, chaque heure si la base change, et à l'arrêt)")
+    print("Ctrl-C pour arrêter.", flush=True)
+    arret = threading.Event()
+    threading.Thread(target=sauvegardes_periodiques, args=(arret,), daemon=True).start()
+    try:
+        serveur.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        arret.set()
+        print("Sauvegarde finale…", flush=True)
+        try:
+            sauvegarder(journal=lambda m: print(f"[sauvegarde] {m}", flush=True))
+        except Exception as e:
+            print(f"[sauvegarde] échec : {type(e).__name__}: {e}", flush=True)
+
+
+def sauvegardes_periodiques(arret):
+    """Sauvegarde Dropbox au démarrage, puis toutes les heures si la base a changé."""
+    derniere = None
+    while True:
+        modif = max((f.stat().st_mtime for f in (BASE, BASE.with_name(BASE.name + "-wal")) if f.exists()), default=0)
+        if modif != derniere:
+            try:
+                sauvegarder(journal=lambda m: print(f"[sauvegarde] {m}", flush=True))
+                derniere = modif
+            except Exception as e:          # Dropbox plein, disque débranché… : le serveur continue
+                print(f"[sauvegarde] échec : {type(e).__name__}: {e}", flush=True)
+        if arret.wait(3600):
+            return
+
+
+if __name__ == "__main__":
+    main()
