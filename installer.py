@@ -88,7 +88,7 @@ def numeros_existants(prefixe):
     import sqlite3
     con = sqlite3.connect(base)
     try:
-        return con.execute("SELECT count(*) FROM specimen WHERE numero NOT LIKE ?", (prefixe + "%",)).fetchone()[0]
+        return con.execute("SELECT count(*) FROM specimen WHERE substr(numero, 1, ?) != ?", (len(prefixe), prefixe)).fetchone()[0]
     except sqlite3.Error:
         return 0
     finally:
@@ -132,8 +132,8 @@ def main():
 
     python = Path(sys.executable)
     if not a.sans_venv and oui("Créer l'environnement Python (.venv) et installer anthropic et Pillow ?", interactif=inter):
-        if not (VENV / "bin/python").is_file():
-            subprocess.run([sys.executable, "-m", "venv", str(VENV)], check=True)
+        if not (VENV / "bin/python").is_file():     # absent, ou lien cassé (Python d'origine désinstallé)
+            subprocess.run([sys.executable, "-m", "venv", "--clear", str(VENV)], check=True)
         subprocess.run([str(VENV / "bin/python"), "-m", "pip", "install", "-q", "-r", str(RACINE / "requirements.txt")],
                        check=True)
         python = VENV / "bin/python"

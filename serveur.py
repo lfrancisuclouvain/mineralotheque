@@ -16,6 +16,7 @@ import mimetypes
 import os
 import re
 import secrets
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -43,26 +44,37 @@ except ImportError:
 
 import cles
 
-# Clés lues à chaque usage : une clé saisie dans ⚙ Réglages vaut sans redémarrer le serveur
-cle_mindat = lambda: os.environ.get("MINDAT_API_KEY")
-ia = lambda: anthropic is not None and bool(os.environ.get("ANTHROPIC_API_KEY"))
+# Clés relues à chaque usage (trousseau compris) : une clé saisie dans ⚙ Réglages ou par « cles.py » dans un
+# terminal vaut sans redémarrer le serveur, et une clé effacée cesse de servir
+def cle_mindat():
+    cles.appliquer()
+    return os.environ.get("MINDAT_API_KEY")
+
+
+def ia():
+    cles.appliquer()
+    return anthropic is not None and bool(os.environ.get("ANTHROPIC_API_KEY"))
+
+
 ACCES_MODELES = {}      # nom court → True/False, d'après la liste des modèles de la clé (vérifiée en arrière-plan)
+VERROU_MODELES = threading.Lock()
 
 
 def verifier_modeles(journal=print):
     """Note quels modèles la clé Anthropic peut appeler ; le bouton d'un modèle inaccessible est masqué."""
-    ACCES_MODELES.clear()
-    if not ia():
-        return
-    try:
-        dispo = cles.modeles_accessibles()
-    except Exception as e:          # réseau absent, clé refusée : on n'en déduit rien, les appels se replieront
-        journal(f"modèles accessibles : vérification impossible ({e})")
-        return
-    ACCES_MODELES.update({nom: ident in dispo for nom, ident in MODELES.items()})
-    manquants = [nom for nom, ok in ACCES_MODELES.items() if not ok]
-    if manquants:
-        journal("modèles inaccessibles avec cette clé : " + ", ".join(manquants) + " (repli automatique)")
+    with VERROU_MODELES:        # deux vérifications (démarrage, nouvelle clé) : la dernière clé l'emporte
+        ACCES_MODELES.clear()
+        if not ia():
+            return
+        try:
+            dispo = cles.modeles_accessibles()
+        except Exception as e:      # réseau absent, clé refusée : on n'en déduit rien, les appels se replieront
+            journal(f"modèles accessibles : vérification impossible ({e})")
+            return
+        ACCES_MODELES.update({nom: ident in dispo for nom, ident in MODELES.items()})
+        manquants = [nom for nom, ok in ACCES_MODELES.items() if not ok]
+        if manquants:
+            journal("modèles inaccessibles avec cette clé : " + ", ".join(manquants) + " (repli automatique)")
 EFFORT_IA = "high"
 EN_COURS, VERROU = set(), threading.Lock()      # une seule reconnaissance à la fois par spécimen
 VERROU_FICHES = threading.Lock()                # une seule recherche de fiches à la fois
@@ -74,7 +86,8 @@ EXTENSIONS = {"image/jpeg": ".jpg", "image/heic": ".heic", "image/heif": ".heif"
 
 
 def jeton():
-    if not FICHIER_JETON.exists():
+    # absent, vidé ou trop court (un jeton vide laisserait entrer le cookie « jeton= ») : nouveau jeton
+    if not FICHIER_JETON.exists() or len(FICHIER_JETON.read_text().strip()) < 16:
         FICHIER_JETON.write_text(secrets.token_urlsafe(12))
         FICHIER_JETON.chmod(0o600)
     return FICHIER_JETON.read_text().strip()
@@ -264,6 +277,9 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self.repondre(400, str(e))
         except sqlite3.IntegrityError as e:     # contrainte du schéma (qualité hors 1-5, type inconnu…)
             return self.repondre(400, f"Valeur refusée par la base : {e}")
+        except Exception as e:          # disque plein, base verrouillée par la ligne de commande… : répondre quand même
+            self.log_message("%s : échec %s: %s", url.path, type(e).__name__, e)
+            return self.repondre(500, f"Échec — {type(e).__name__}: {e}")
         self.repondre(404, "Introuvable.")
 
 
@@ -299,6 +315,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
             if cle in EN_COURS:
                 return self.repondre(409, "Amélioration déjà en cours pour cette photo.")
             EN_COURS.add(cle)
+        reponse = None
         try:
             with connexion() as con:
                 journal = lambda m: self.log_message("amélioration : %s", m)
@@ -309,17 +326,18 @@ class Gestionnaire(BaseHTTPRequestHandler):
                                        noir=bool(corps.get("noir", True)), journal=journal)
                 else:
                     r = ameliorer_photo(con, photo_id, anthropic.Anthropic() if ia() else None, journal=journal)
+            reponse = (200, json.dumps({"photo": r and r[1], "operations": r and r[2]}), "application/json")
         except (ValueError, OSError) as e:
-            return self.repondre(400, str(e))
+            reponse = (400, str(e))
         except KeyError as e:
-            return self.repondre(400, f"Paramètre manquant : {e}")
+            reponse = (400, f"Paramètre manquant : {e}")
         except Exception as e:
             self.log_message("amélioration %s : échec %s", photo_id, e)
-            return self.repondre(502, f"Échec de l'amélioration — {type(e).__name__}: {e}")
+            reponse = (502, f"Échec de l'amélioration — {type(e).__name__}: {e}")
         finally:
-            with VERROU:
+            with VERROU:                # levé avant la réponse : un nouvel appui immédiat n'a pas de 409
                 EN_COURS.discard(cle)
-        return self.repondre(200, json.dumps({"photo": r and r[1], "operations": r and r[2]}), "application/json")
+        return self.repondre(*reponse)
 
     def reconnaissance(self, numero, modele=MODELE_DEFAUT):
         if not ia():
@@ -402,13 +420,20 @@ def main():
     print(f"Sauvegarde : {CIBLE} (au démarrage, chaque heure si la base change, et à l'arrêt)")
     print("Ctrl-C pour arrêter.", flush=True)
     arret = threading.Event()
-    threading.Thread(target=sauvegardes_periodiques, args=(arret,), daemon=True).start()
+    periodique = threading.Thread(target=sauvegardes_periodiques, args=(arret,), daemon=True)
+    periodique.start()
+
+    def interrompre(*_):            # fenêtre du Terminal fermée, kill : même arrêt propre que Ctrl-C
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGHUP, interrompre)
+    signal.signal(signal.SIGTERM, interrompre)
     try:
         serveur.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         arret.set()
+        periodique.join()           # une sauvegarde horaire en cours se termine avant la sauvegarde finale
         print("Sauvegarde finale…", flush=True)
         try:
             sauvegarder(journal=lambda m: print(f"[sauvegarde] {m}", flush=True))
@@ -423,8 +448,8 @@ def sauvegardes_periodiques(arret):
         modif = max((f.stat().st_mtime for f in (BASE, BASE.with_name(BASE.name + "-wal")) if f.exists()), default=0)
         if modif != derniere:
             try:
-                sauvegarder(journal=lambda m: print(f"[sauvegarde] {m}", flush=True))
-                derniere = modif
+                if sauvegarder(journal=lambda m: print(f"[sauvegarde] {m}", flush=True)):
+                    derniere = modif        # dossier absent : réessayer à l'heure suivante
             except Exception as e:          # nuage plein, disque débranché… : le serveur continue
                 print(f"[sauvegarde] échec : {type(e).__name__}: {e}", flush=True)
         if arret.wait(3600):

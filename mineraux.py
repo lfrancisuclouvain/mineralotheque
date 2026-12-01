@@ -19,7 +19,9 @@ Exemples :
   python3 mineraux.py exporter inventaire.csv
 """
 import argparse
+import contextlib
 import csv
+import fcntl
 import hashlib
 import json
 import math
@@ -45,7 +47,20 @@ PHOTOS = RACINE / "photos"
 REGLAGES = json.loads((RACINE / "reglages.json").read_text(encoding="utf-8")) if (RACINE / "reglages.json").is_file() else {}
 PREFIXE = REGLAGES.get("prefixe", "MIN-")                                  # numéros de catalogue : MIN-0001…
 COLLECTION = REGLAGES.get("collection", "Ma collection de minéraux")   # mention portée par chaque fiche et chaque ligne exportée
-VERROU_PHOTOS = threading.Lock()      # numérotation + copie d'une photo : un envoi à la fois par processus
+VERROU_PHOTOS = threading.Lock()      # numérotation + copie d'une photo : un envoi à la fois par processus…
+
+
+@contextlib.contextmanager
+def verrou_photos():
+    """… et entre processus (serveur et ligne de commande) : verrou fichier photos/.verrou."""
+    with VERROU_PHOTOS:
+        PHOTOS.mkdir(parents=True, exist_ok=True)
+        with open(PHOTOS / ".verrou", "a") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fh, fcntl.LOCK_UN)
 
 
 def positif(x):
@@ -98,8 +113,10 @@ def init(_):
 
 def numero_suivant(con):
     row = con.execute(
-        "SELECT max(CAST(substr(numero, ?) AS INTEGER)) FROM specimen WHERE numero LIKE ?",
-        (len(PREFIXE) + 1, PREFIXE + "%"),
+        # préfixe exact (casse comprise) suivi de chiffres seulement : « MIN » ne lit pas « MIN-0003 » comme -3
+        "SELECT max(CAST(substr(numero, ?1) AS INTEGER)) FROM specimen WHERE substr(numero, 1, ?2) = ?3 "
+        "AND substr(numero, ?1) != '' AND substr(numero, ?1) NOT GLOB '*[^0-9]*'",
+        (len(PREFIXE) + 1, len(PREFIXE), PREFIXE),
     ).fetchone()
     return f"{PREFIXE}{(row[0] or 0) + 1:04d}"
 
@@ -209,14 +226,25 @@ def ajouter_photo(con, numero, f, legende=None, eclairage=None, echelle=False):
         return None
     dossier = PHOTOS / numero
     dossier.mkdir(parents=True, exist_ok=True)
-    with VERROU_PHOTOS:         # deux envois simultanés calculeraient le même numéro et s'écraseraient
-        # numéros déjà pris ici ou dans l'archive de sauvegarde : un nom n'est jamais réutilisé (l'archive garde
-        # sous ce nom une photo supprimée, qu'↶ Annuler peut remettre)
+    with verrou_photos():       # deux envois simultanés calculeraient le même numéro et s'écraseraient
+        # numéros déjà pris ici, dans l'archive de sauvegarde ou notés dans le compteur du dossier : un nom n'est
+        # jamais réutilisé, même archive débranchée (l'archive garde sous ce nom une photo supprimée, qu'↶ Annuler
+        # peut remettre)
         from sauvegarde import CIBLE
+        compteur = dossier / ".dernier"
         pris = [p for d in (dossier, CIBLE / "photos" / numero) if d.is_dir() for p in d.iterdir()]
-        n = max((int(m[1]) for p in pris if (m := re.search(r"_(\d+)\.", p.name))), default=0) + 1
-        cible = dossier / f"{numero}_{n:02d}{f.suffix.lower()}"
-        shutil.copy2(f, cible)
+        n = max([int(m[1]) for p in pris if (m := re.search(r"_(\d+)(?:\.|$)", p.name))]
+                + [int(compteur.read_text()) if compteur.is_file() and compteur.read_text().strip().isdigit() else 0]) + 1
+        while True:
+            cible = dossier / f"{numero}_{n:02d}{f.suffix.lower()}"
+            try:
+                with open(cible, "xb") as sortie, open(f, "rb") as entree:    # jamais d'écrasement
+                    shutil.copyfileobj(entree, sortie)
+                break
+            except FileExistsError:
+                n += 1
+        shutil.copystat(f, cible)
+        compteur.write_text(str(n))
     try:
         cur = con.execute(
             "INSERT INTO photo(specimen_id, chemin, sha256, legende, eclairage, echelle) VALUES (?,?,?,?,?,?)",
@@ -277,7 +305,7 @@ def enregistrer_reconnaissance(con, specimen_id, r, modele, origines_mindat=()):
         origines.append(("ia", {"nom": h["nom"], "pays": h.get("pays"), "critere": h.get("justification"),
                                 "mindat_loc_id": h.get("mindat_loc_id")}))
     origines += [("mindat", o) for o in origines_mindat]
-    if origines:
+    if origines or r["propositions"]:      # origines tirées d'une ancienne espèce : caduques
         remplacer("origine_proposee")
     for rang, (source, o) in enumerate(origines, 1):
         con.execute(
@@ -514,20 +542,22 @@ def choisir_principale(con, photo_id):
     return etat
 
 
-def ajouter_souhait(con, nom, variete=None, priorite=2, budget=None, devise=None, notes=None):
+def ajouter_souhait(con, nom, variete=None, priorite=None, budget=None, devise=None, notes=None):
     """Ajoute une espèce à la liste de souhaits (ou met à jour l'entrée existante). Renvoie son id."""
-    priorite = int(priorite or 2)
+    donnee = priorite not in (None, "")         # absente : une entrée existante garde la sienne
+    priorite = int(priorite) if donnee else 2
     if priorite not in (1, 2, 3):
         raise ValueError("priorité : 1 (forte), 2 ou 3")
     budget = float(budget) if budget not in (None, "") else None
-    if budget is not None and budget < 0:
-        raise ValueError("budget négatif")
+    if budget is not None and not (0 <= budget < float("inf")):
+        raise ValueError("budget : nombre positif attendu")
     eid = espece_id(con, nom)
     vals = ((variete or "").strip() or None, priorite, budget, (devise or "").strip().upper() or None,
             (notes or "").strip() or None)
     con.execute("""INSERT INTO souhait(espece_id, variete, priorite, budget, devise, notes) VALUES (?,?,?,?,?,?)
-                   ON CONFLICT(espece_id) DO UPDATE SET variete = excluded.variete, priorite = excluded.priorite,
-                       budget = excluded.budget, devise = excluded.devise, notes = excluded.notes""", (eid, *vals))
+                   ON CONFLICT(espece_id) DO UPDATE SET variete = coalesce(excluded.variete, variete),
+                       priorite = CASE WHEN ? THEN excluded.priorite ELSE priorite END, budget = coalesce(excluded.budget, budget),
+                       devise = coalesce(excluded.devise, devise), notes = coalesce(excluded.notes, notes)""", (eid, *vals, int(donnee)))
     return con.execute("SELECT id FROM souhait WHERE espece_id = ?", (eid,)).fetchone()["id"]
 
 
@@ -546,8 +576,8 @@ def supprimer_photo(con, photo_id):
         archivee = archiver_photo(ph["chemin"]) or not (PHOTOS / ph["chemin"]).is_file()
     except OSError:
         archivee = False
-    if not archivee and ph["retouche"] is None:
-        raise ValueError(f"Suppression refusée : l'original {ph['chemin']} n'a pas pu être copié dans l'archive "
+    if not archivee:            # original ou retouche : une image ne quitte jamais la collection sans copie
+        raise ValueError(f"Suppression refusée : la photo {ph['chemin']} n'a pas pu être copiée dans l'archive "
                          f"({CIBLE}). Vérifier que le dossier de sauvegarde est accessible (disque branché, Dropbox ou iCloud actif).")
     con.execute("DELETE FROM photo WHERE id = ?", (photo_id,))
     (PHOTOS / ph["chemin"]).unlink(missing_ok=True)
@@ -583,6 +613,11 @@ def valider_origine_id(con, origine_id):
                mindat_loc_id = coalesce(mindat_loc_id, ?) WHERE id = ?""",
         (o["latitude"], o["longitude"], o["mindat_loc_id"], lid),
     )
+    if o["latitude"] is not None and o["longitude"] is not None:
+        # position OSM approchée (ou « introuvable ») : les coordonnées Mindat la remplacent, et le
+        # géocodage (localites.py --tout) ne les touchera plus
+        con.execute("""UPDATE localite SET latitude = ?, longitude = ?, coord_source = NULL
+                       WHERE id = ? AND coord_source IS NOT NULL""", (o["latitude"], o["longitude"], lid))
     con.execute("UPDATE specimen SET localite_id = ? WHERE id = ?", (lid, o["specimen_id"]))
     con.execute("UPDATE origine_proposee SET statut = 'validée' WHERE id = ?", (o["id"],))
     con.execute(

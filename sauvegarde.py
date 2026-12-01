@@ -22,6 +22,7 @@ import hashlib
 import os
 import shutil
 import sqlite3
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -42,10 +43,24 @@ def empreinte(f):
     return h.hexdigest()
 
 
+def mettre_de_cote(dest):
+    """Renomme dest en <nom>.remplacee-<date>[-k]<ext> sans jamais écraser un fichier déjà mis de côté
+    (os.link échoue si le nom existe, contrairement à rename)."""
+    k = 0
+    while True:
+        nom = f"{dest.stem}.remplacee-{time.strftime('%Y%m%d-%H%M%S')}{f'-{k}' if k else ''}{dest.suffix}"
+        try:
+            os.link(dest, dest.with_name(nom))
+            break
+        except FileExistsError:
+            k += 1
+    dest.unlink()
+
+
 def copier_base(dossier, journal):
     """Copie cohérente de la base ; None si identique à la dernière copie."""
     dossier.mkdir(parents=True, exist_ok=True)
-    tmp = dossier / ".en_cours.sqlite"
+    tmp = dossier / f".en_cours-{os.getpid()}-{threading.get_ident()}.sqlite"   # propre à cet appel
     tmp.unlink(missing_ok=True)
     src = sqlite3.connect(BASE)
     dst = sqlite3.connect(tmp)
@@ -93,8 +108,10 @@ def miroir(source, cible, fichiers, garder_anciens=False):
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         if garder_anciens and dest.is_file() and empreinte(dest) != empreinte(f):
-            dest.rename(dest.with_name(f"{dest.stem}.remplacee-{time.strftime('%Y%m%d-%H%M%S')}{dest.suffix}"))
-        shutil.copy2(f, dest)
+            mettre_de_cote(dest)
+        tmp = dest.with_name(f"{dest.name}.en_cours-{os.getpid()}-{threading.get_ident()}")
+        shutil.copy2(f, tmp)
+        tmp.replace(dest)                   # un arrêt en pleine copie ne laisse pas de fichier tronqué sous le vrai nom
         n += 1
     return n
 
@@ -109,8 +126,8 @@ def archiver_photo(chemin):
     if not (dest.is_file() and dest.stat().st_size == src.stat().st_size and empreinte(dest) == empreinte(src)):
         dest.parent.mkdir(parents=True, exist_ok=True)
         if dest.is_file():                  # autre photo sous ce nom : la garder à côté, ne jamais l'écraser
-            dest.rename(dest.with_name(f"{dest.stem}.remplacee-{time.strftime('%Y%m%d-%H%M%S')}{dest.suffix}"))
-        tmp = dest.with_name(dest.name + ".en_cours")
+            mettre_de_cote(dest)
+        tmp = dest.with_name(f"{dest.name}.en_cours-{os.getpid()}-{threading.get_ident()}")
         shutil.copy2(src, tmp)
         tmp.replace(dest)                   # jamais de fichier à moitié copié sous le vrai nom
     return empreinte(dest) == empreinte(src)
@@ -124,7 +141,7 @@ def sauvegarder(journal=print):
     t0 = time.time()
     copier_base(CIBLE / "base", journal)
     elaguer(CIBLE / "base", journal)
-    photos = [f for f in PHOTOS.rglob("*") if f.is_file() and ".vignettes" not in f.parts]
+    photos = [f for f in PHOTOS.rglob("*") if f.is_file() and ".vignettes" not in f.parts and not f.name.startswith(".")]
     n = miroir(PHOTOS, CIBLE / "photos", photos, garder_anciens=True)
     code = [f for motif in CODE for f in RACINE.glob(motif)]
     m = miroir(RACINE, CIBLE / "code", code)

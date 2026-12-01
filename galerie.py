@@ -133,6 +133,7 @@ def donnees(con):
                              WHERE se.specimen_id = ? ORDER BY se.principale DESC, e.nom""", sid)
         for e in s["especes"]:
             e["proprietes"] = json.loads(e["proprietes"]) if e["proprietes"] else None
+            e["espece_id"] = e["id"]          # liste de souhaits : « déjà en collection »
             e["jumelles"] = jumelles.get(e.pop("id"), [])
         s["doublons"] = [{"numero": n, "raison": r} for n, r in doubles.get(sid, [])]
         s["taille"] = classe_taille(s)
@@ -157,7 +158,7 @@ def donnees(con):
         s["comparables"] = q("""SELECT code, url, localite, taille, prix, devise, statut, vu_le
                                   FROM comparable WHERE specimen_id = ? ORDER BY statut DESC, prix""", sid)
         vendus = [c["prix"] for c in s["comparables"] if c["statut"] == "vendu" and c["prix"] is not None]
-        devises = {c["devise"] for c in s["comparables"] if c["statut"] == "vendu"}
+        devises = {c["devise"] or "" for c in s["comparables"] if c["statut"] == "vendu" and c["prix"] is not None}
         s["prix_vendus"] = ({"n": len(vendus), "mediane": statistics.median(vendus), "devise": devises.pop()}
                             if vendus and len(devises) == 1 else None)
         specimens.append(s)
@@ -835,7 +836,7 @@ function dessinerSouhaits() {
 
   const lignes = SOUHAITS.map(w => {
     const k = classeEspece(w), st = strunzDe(w);
-    const ici = base.filter(s => s.especes.some(e => e.id === w.espece_id));
+    const ici = base.filter(s => s.especes.some(e => e.espece_id === w.espece_id));
     const apport = ici.length ? el("span", { className: "acquis", textContent: "en collection : " + ici.map(s => s.numero).join(", ") })
       : !w.proprietes && !w.classe_strunz ? el("span", { className: "note", textContent: "fiche en attente (proprietes.py)" })
       : el("span", { className: "apport", textContent: [st && !pris.strunz.has(st) ? "nouvelle classe chimique" : null,
@@ -863,6 +864,7 @@ function dessinerSouhaits() {
         ev.preventDefault();
         if (!f.nom.value.trim()) return;
         const budget = f.budget.value.trim().replace(",", ".");
+        if (budget !== "" && !(+budget >= 0)) { etat.textContent = "Budget : un nombre (ex. 50)."; return; }
         try {
           await api("api/souhait", { nom: f.nom.value.trim(), variete: f.variete.value, priorite: +f.priorite.value,
             budget: budget === "" ? null : +budget, devise: f.devise.value, notes: f.notes.value });
@@ -884,7 +886,7 @@ function dessinerSouhaits() {
       carte("Systèmes cristallins", pris.sys.size, 7, SYSTEMES_FR.filter(s => !pris.sys.has(s)).join(", ") || "tous représentés"),
       el("div", {}, el("span", { className: "note", textContent: "Espèces voulues" }), el("strong", { textContent: SOUHAITS.length }),
         el("span", { className: "note", textContent:
-          `${SOUHAITS.filter(w => base.some(s => s.especes.some(e => e.id === w.espece_id))).length} déjà en collection` }))),
+          `${SOUHAITS.filter(w => base.some(s => s.especes.some(e => e.espece_id === w.espece_id))).length} déjà en collection` }))),
     el("h3", { textContent: "Liste de souhaits" }),
     SOUHAITS.length ? tableau(["Priorité", "Espèce", "Classe chimique", "Classe de symétrie", "Apport", "Budget", "Notes", ""], lignes)
       : el("p", { className: "note", textContent: "Aucune espèce voulue pour l'instant." + (SERVEUR ? " Ajouter ci-dessous, ou d'un exemple." : "") }),
@@ -1208,7 +1210,10 @@ async function api(chemin, corps) {
   if (!r.ok) throw new Error(await r.text());
   return r.json();
 }
+let saisieEnCours = false;      // fiche en modification avec des changements non enregistrés
 const recharger = (numero, edition = false) => {
+  if (saisieEnCours && !confirm("Les modifications de la fiche ne sont pas enregistrées. Recharger quand même ?")) return;
+  saisieEnCours = false;
   location.hash = numero ? numero + (edition ? ":modifier" : "") : "";
   location.reload();
 };
@@ -1322,7 +1327,7 @@ function boutonLegende(p, apres) {
       catch (err) { ok.disabled = false; ok.textContent = `Échec : ${err.message}`; }
     };
     annuler.onclick = () => zone.replaceWith(b);
-    champ.onkeydown = e => { if (e.key === "Enter") ok.click(); else if (e.key === "Escape") { e.stopPropagation(); annuler.click(); } };
+    champ.onkeydown = e => { if (e.key === "Enter") ok.click(); else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); annuler.click(); } };
     b.replaceWith(zone);
     champ.focus();
     champ.select();          // retaper remplace, flèche pour compléter
@@ -1549,7 +1554,8 @@ function formulaireFiche(s) {
 
   const etat = el("span", { className: "note" });
   const enregistrer = el("button", { type: "submit", className: "action", textContent: "Enregistrer" });
-  const form = el("form", { className: "edition", onsubmit: async ev => {
+  saisieEnCours = false;
+  const form = el("form", { className: "edition", oninput: () => { saisieEnCours = true; }, onsubmit: async ev => {
     ev.preventDefault();
     enregistrer.disabled = true; etat.textContent = "Enregistrement…";
     const v = k => f[k].type === "checkbox" ? f[k].checked : f[k].value.trim();
@@ -1558,7 +1564,7 @@ function formulaireFiche(s) {
     corps.associees = v("associees").split(",").map(x => x.trim()).filter(Boolean);
     if (!corps.date_sortie && corps.statut !== "en collection" && corps.statut !== (s.statut || "en collection")) corps.date_sortie = new Date(new Date() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     if (!corps.date_acquisition && corps.canal && !s.canal) corps.date_acquisition = new Date(new Date() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    try { await api(`api/modifier?numero=${encodeURIComponent(s.numero)}`, corps); recharger(s.numero); }
+    try { await api(`api/modifier?numero=${encodeURIComponent(s.numero)}`, corps); saisieEnCours = false; recharger(s.numero); }
     catch (err) { etat.textContent = `Échec : ${err.message}`; enregistrer.disabled = false; }
   } },
     groupe("Identification", champ("Espèce principale", f.espece), champ("Variété", f.variete),
@@ -1580,7 +1586,7 @@ function formulaireFiche(s) {
       champ("Prix de vente (devise de l'achat)", f.prix_sortie), champ("Remarque", f.notes_sortie, true)),
     ...datalists,
     el("div", { className: "barre-form" }, enregistrer,
-      el("button", { type: "button", className: "action secondaire", textContent: "Annuler", onclick: () => ouvrir(s) }), etat),
+      el("button", { type: "button", className: "action secondaire", textContent: "Annuler", onclick: () => { saisieEnCours = false; ouvrir(s); } }), etat),
     el("div", { className: "zone-danger" },
       boutonAction("Supprimer ce spécimen", async () => { await api(`api/specimen/supprimer?numero=${encodeURIComponent(s.numero)}`); recharger(""); },
         { confirmer: "Appuyer à nouveau pour supprimer définitivement (photos comprises)", classe: "petit" })));
@@ -1766,7 +1772,9 @@ function imprimerInventaire(liste) {
 // --- Réglages : clés API (mode serveur, saisie sur le Mac seulement) ------------------------------
 async function ouvrirReglages() {
   const dlg = $("#dlg");
-  const etat = await api("api/reglages");
+  let etat;
+  try { etat = await api("api/reglages"); }
+  catch (err) { alert(`Réglages indisponibles : ${err.message}`); return; }
   const SOURCES = { environnement: "définie par une variable d'environnement", trousseau: "enregistrée dans le trousseau macOS",
                     fichier: "enregistrée dans ~/.config/collection-mineraux (lisible par vous seul)" };
   const message = el("p", { className: "note", role: "status" });
@@ -1863,7 +1871,7 @@ function blocPhoto(s) {
   const bouton = el("button", { type: "button", className: "action", textContent: "📷 Ajouter une photo",
     onclick: () => fichier.click() });
   fichier.onchange = async () => {
-    const liste = [...fichier.files];
+    const liste = [...fichier.files], doublons = [];
     bouton.disabled = true;
     try {
       for (const [i, f] of liste.entries()) {
@@ -1872,9 +1880,14 @@ function blocPhoto(s) {
         const r = await fetch(`api/photo?${q}`, { method: "POST", body: f,
           headers: { "Content-Type": f.type || "application/octet-stream" } });
         if (!r.ok) throw new Error(await r.text());
+        if ((await r.json()).doublon) doublons.push(f.name);
       }
-      location.hash = s.numero;
-      location.reload();
+      if (doublons.length === liste.length) {     // rien d'ajouté : le dire au lieu de recharger
+        etat.textContent = `Déjà dans la collection : ${doublons.join(", ")}`;
+        bouton.disabled = false;
+        return;
+      }
+      recharger(s.numero);
     } catch (err) {
       etat.textContent = `Échec : ${err.message}`;
       bouton.disabled = false;
@@ -1891,7 +1904,8 @@ const argent = (x, dev) => {
 
 async function nouveauSpecimen() {
   // La nouvelle fiche s'ouvre directement en modification
-  recharger((await api("api/specimen")).numero, true);
+  try { recharger((await api("api/specimen")).numero, true); }
+  catch (err) { alert(`Création impossible : ${err.message}`); }
 }
 
 let carte = null, couche = null;

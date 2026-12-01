@@ -137,6 +137,15 @@ def image_pour_api(chemin, dossier_tmp):
         ["sips", "-Z", str(COTE_MAX_PX), "-s", "format", "jpeg", str(chemin), "--out", str(sortie)],
         check=True, capture_output=True,
     )
+    try:            # sips garde l'EXIF : la position GPS de la prise de vue ne part pas chez Anthropic
+        from PIL import Image, ImageOps
+        with Image.open(sortie) as im:
+            icc = im.info.get("icc_profile")
+            ImageOps.exif_transpose(im).convert("RGB").save(sortie, "JPEG", quality=90,   # sans EXIF, redressée
+                                                            **({"icc_profile": icc} if icc else {}))
+    except ImportError:
+        subprocess.run(["sips", "-d", "gpsLatitude", "-d", "gpsLongitude", "-d", "gpsAltitude", str(sortie)],
+                       capture_output=True)
     return base64.standard_b64encode(sortie.read_bytes()).decode()
 
 
@@ -332,8 +341,11 @@ def signature(photos):
 def deja_analyse(con, s):
     """Vrai si le spécimen a déjà été analysé avec exactement ses photos actuelles."""
     photos = photos_pour_ia(con, s["id"])
-    return con.execute("SELECT 1 FROM reconnaissance WHERE specimen_id = ? AND photos = ?",
-                       (s["id"], signature(photos))).fetchone() is not None
+    # identifiants de photo réutilisables (photo supprimée puis remplacée) : l'analyse doit aussi être
+    # postérieure à la plus récente des photos
+    recente = max((ph["ajoutee_le"] for ph in photos), default="")
+    return con.execute("SELECT 1 FROM reconnaissance WHERE specimen_id = ? AND photos = ? AND cree_le >= ?",
+                       (s["id"], signature(photos), recente)).fetchone() is not None
 
 
 def main():

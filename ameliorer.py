@@ -312,6 +312,12 @@ def ameliorer_photo(con, photo_id, client=None, journal=print, noir=True):
     if deja and (not noir or "fond noir" in deja):
         raise ValueError("Photo déjà retouchée (fond noir compris) : rien de plus à faire.")
     operations = list(deja)
+    if noir and detoureur() is None:        # avant tout appel payant à Claude
+        if deja:
+            raise ValueError("Fond noir impossible : détourage indisponible (outils de ligne de commande Xcode "
+                             "absents : xcode-select --install).")
+        journal(f"photo {photo_id} : détourage indisponible (xcode-select --install), fond d'origine gardé")
+        noir = False
     with tempfile.TemporaryDirectory() as tmp:
         im, exif, icc = ouvrir(PHOTOS / ph["chemin"], tmp)
         if not deja:
@@ -398,11 +404,12 @@ def annuler_retouche(con, photo_id, journal=print):
     with tempfile.TemporaryDirectory() as tmp:
         copie = Path(tmp) / Path(v["chemin"]).name
         shutil.copy2(fichier, copie)
-        supprimer_photo(con, photo_id)      # d'abord : sinon la remise serait vue comme un doublon éventuel
+        # remise d'abord, suppression ensuite : un échec ne laisse jamais une ligne sans fichier
         r = ajouter_photo(con, ph["numero"], copie, legende=v["legende"], eclairage=v["eclairage"],
                           echelle=bool(v["echelle"]))
-    if r is None:
-        raise ValueError("Version précédente déjà présente dans la collection.")
+        if r is None:
+            raise ValueError("Version précédente déjà présente dans la collection.")
+        supprimer_photo(con, photo_id)
     con.execute("UPDATE photo SET source_id = ?, retouche = ?, precedent = ?, principale = ? WHERE id = ?",
                 (v["source_id"] if v["source_id"] and con.execute("SELECT 1 FROM photo WHERE id = ?", (v["source_id"],)).fetchone() else None,
                  v["retouche"], v["precedent"], ph["principale"], r[0]))
@@ -449,8 +456,9 @@ def main():
         for pid in ids:
             try:
                 r = ameliorer_photo(con, pid, client, noir=not a.sans_fond_noir)
-            except (ValueError, RuntimeError) as e:
-                print(f"photo {pid} : {e}", file=sys.stderr)
+            except Exception as e:          # API (429, réseau), sips… : la photo suivante est quand même traitée
+                con.rollback()
+                print(f"photo {pid} : {type(e).__name__}: {e}", file=sys.stderr)
                 continue
             if r:
                 print(f"photo {pid} → photo {r[0]} : photos/{r[1]} ({', '.join(r[2])})")

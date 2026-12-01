@@ -81,6 +81,8 @@ def modeles_accessibles(cle=None):
         raise ValueError("Clé refusée par Anthropic (révoquée ou erronée).") from None
     except anthropic.PermissionDeniedError:
         raise ValueError("Clé valide, mais sans droit de lister les modèles.") from None
+    except anthropic.APIError as e:         # hors ligne, 429, 5xx : la clé n'est ni acceptée ni refusée
+        raise ConnectionError(f"Anthropic injoignable ({type(e).__name__})") from None
 
 
 def enregistrer(nom, cle, verifier=True):
@@ -94,6 +96,8 @@ def enregistrer(nom, cle, verifier=True):
             message += f" et acceptée par Anthropic ({n} modèles accessibles)"
         except ImportError:
             message += " (non vérifiée : SDK anthropic absent, lancer avec .venv/bin/python)"
+        except ConnectionError as e:
+            message += f" (non vérifiée : {e} ; elle le sera au prochain lancement du serveur)"
     if TROUSSEAU:
         r = subprocess.run(["security", "add-generic-password", "-U", "-s", SERVICE, "-a", nom,
                             "-l", f"Collection de minéraux — clé {nom}", "-w"],
@@ -117,7 +121,10 @@ def enregistrer(nom, cle, verifier=True):
 
 def effacer(nom):
     if TROUSSEAU:
-        subprocess.run(["security", "delete-generic-password", "-s", SERVICE, "-a", nom], capture_output=True)
+        r = subprocess.run(["security", "delete-generic-password", "-s", SERVICE, "-a", nom],
+                           capture_output=True, text=True)
+        if r.returncode not in (0, 44):     # 44 : aucune clé enregistrée
+            raise OSError(f"Trousseau macOS : effacement impossible ({r.stderr.strip()})")
     elif FICHIER.is_file():
         contenu = json.loads(FICHIER.read_text(encoding="utf-8"))
         contenu.pop(nom, None)
