@@ -2,7 +2,7 @@
 
 [Français](README.md) · **English**
 
-A personal mineral catalogue for macOS. It combines a SQLite database, Python scripts and a web gallery served over the home Wi-Fi. The gallery can be browsed and edited from the Mac, and also from a phone or tablet. Specimen recognition by Claude (vision) and photo enhancement are optional.
+A personal mineral catalogue for macOS. It combines a SQLite database, Python scripts and a web gallery served over a trusted Wi-Fi network. The gallery can be browsed and edited from the Mac, and also from a phone or tablet. Specimen recognition by Claude (vision) and photo enhancement are optional.
 
 > **The interface is in French.** Screens, messages, command names and code comments are in French; only this README is translated. Translation contributions are welcome (see [Contributions](#contributions)).
 
@@ -65,7 +65,7 @@ Recognition uses Sonnet by default; Opus is offered for a difficult specimen; ph
 
 ## Usage
 
-Server reachable from the Mac and from phones on the home Wi-Fi:
+Server reachable from the Mac and from phones on the same trusted Wi-Fi:
 
 ```bash
 .venv/bin/python serveur.py

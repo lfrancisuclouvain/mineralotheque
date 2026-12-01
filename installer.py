@@ -159,7 +159,7 @@ def main():
     lancer = ".venv/bin/python" if python.parent.parent == VENV else "python3"
     print(f"""
 Installation terminée.
-  Lancer la galerie (Wi-Fi de la maison) : {lancer} serveur.py
+  Lancer la galerie (Wi-Fi de confiance) : {lancer} serveur.py
   Sur ce Mac seulement :                  {lancer} serveur.py --hote 127.0.0.1
 Clés API : bouton ⚙ Réglages de la galerie (sur le Mac), ou {lancer} cles.py anthropic
 Changer un réglage plus tard : python3 installer.py""")

@@ -2,7 +2,7 @@
 
 **Français** · [English](README.en.md)
 
-Catalogue personnel de minéraux : une base SQLite, des scripts Python et une galerie web servie sur le Wi-Fi de la maison, consultable et modifiable depuis le Mac, et aussi depuis un téléphone ou une tablette. La reconnaissance des pièces par Claude (vision) et l'amélioration des photos sont facultatives.
+Catalogue personnel de minéraux : une base SQLite, des scripts Python et une galerie web servie sur un Wi-Fi de confiance, consultable et modifiable depuis le Mac, et aussi depuis un téléphone ou une tablette. La reconnaissance des pièces par Claude (vision) et l'amélioration des photos sont facultatives.
 
 *Personal mineral collection manager for macOS (SQLite, Python, local web gallery). Interface in French; [README in English](README.en.md).*
 
@@ -65,7 +65,7 @@ La reconnaissance utilise Sonnet par défaut ; Opus est proposé pour une pièce
 
 ## Utilisation
 
-Serveur accessible au Mac et aux téléphones du Wi-Fi de la maison :
+Serveur accessible au Mac et aux téléphones du même Wi-Fi de confiance :
 
 ```bash
 .venv/bin/python serveur.py
