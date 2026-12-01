@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Sert la galerie sur le réseau local, avec prise de photo depuis l'iPhone.
+"""Sert la galerie sur le Mac et sur le réseau local, avec prise de photo depuis un téléphone.
 
-  python3 serveur.py              # puis ouvrir sur l'iPhone l'adresse affichée (même Wi-Fi)
+  python3 serveur.py              # puis ouvrir l'adresse affichée (Mac, ou téléphone sur le même Wi-Fi)
   .venv/bin/python serveur.py     # idem, avec le bouton « Reconnaître (IA) » (clé Anthropic requise : ⚙ Réglages)
 
 La page est régénérée depuis la base à chaque chargement. L'adresse contient un jeton :
@@ -390,7 +390,7 @@ def main():
     else:
         print("Galerie servie. Sur ce Mac :")
         print(f"  http://127.0.0.1:{a.port}/?t={JETON}")
-        print("Sur l'iPhone (même Wi-Fi) :")
+        print("Sur un téléphone ou une tablette (même Wi-Fi) :")
         print(f"  http://{adresse_locale()}:{a.port}/?t={JETON}")
         if nom:
             print(f"  http://{nom}.local:{a.port}/?t={JETON}")

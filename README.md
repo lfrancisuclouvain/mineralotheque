@@ -1,6 +1,6 @@
 # Minéralothèque
 
-Catalogue personnel de minéraux : une base SQLite, des scripts Python et une galerie web servie sur le Wi-Fi de la maison, consultable et modifiable depuis l'iPhone. La reconnaissance des pièces par Claude (vision) et l'amélioration des photos sont facultatives.
+Catalogue personnel de minéraux : une base SQLite, des scripts Python et une galerie web servie sur le Wi-Fi de la maison, consultable et modifiable depuis le Mac, et aussi depuis un téléphone ou une tablette. La reconnaissance des pièces par Claude (vision) et l'amélioration des photos sont facultatives.
 
 *Personal mineral collection manager for macOS (SQLite, Python, local web gallery). Interface and documentation in French.*
 
@@ -8,7 +8,7 @@ Catalogue personnel de minéraux : une base SQLite, des scripts Python et une ga
 
 - **Fiches de spécimens** : espèces (principale et associées, variétés), localité, dimensions, masse, achat, sortie (vente, échange, prêt), valeur estimée, liste de souhaits.
 - **Galerie** : recherche, filtres, carte des localités (OpenStreetMap), vues par classe de symétrie, classement de Strunz, valeur, tableau périodique des éléments présents dans la collection, couverture des classes cristallines.
-- **Photos** : ajout depuis l'iPhone, visionneuse, légendes, choix de l'image principale.
+- **Photos** : ajout depuis le Mac ou directement depuis l'appareil photo d'un téléphone, visionneuse, légendes, choix de l'image principale.
 - **Amélioration des photos** : recadrage sur la pièce (Claude), étalonnage des couleurs sur une carte grise 18 % placée dans l'image, sinon balance des blancs prudente, et fond noir « studio » par détourage (macOS Vision). L'original est toujours gardé ; chaque retouche peut être annulée ou recadrée à la main.
 - **Reconnaissance** (facultative) : Claude propose des espèces classées, avec les tests qui trancheraient. Rien n'entre dans la fiche avant validation.
 - **Fiches gemmologiques** : Wikidata sans clé ; Mindat (optique comprise) avec une clé API.
@@ -19,7 +19,7 @@ Catalogue personnel de minéraux : une base SQLite, des scripts Python et une ga
 
 - **macOS seulement.** Les vignettes, la préparation des photos pour Claude (`sips`), le détourage (Vision, `swiftc` des outils de ligne de commande Xcode), le trousseau et le nom réseau du Mac (`scutil`) reposent sur macOS. Windows et Linux ne sont pas pris en charge.
 - Python 3 récent (testé avec Python 3.13).
-- iPhone facultatif : la galerie s'ouvre dans Safari, sur le même Wi-Fi.
+- Téléphone ou tablette facultatifs : la galerie s'ouvre dans leur navigateur, sur le même Wi-Fi. Testé sur iPhone (Safari) ; Android et iPad non testés.
 - Facultatif : une clé API Anthropic (reconnaissance, cadrage), une clé API Mindat (fiches complètes).
 
 ## Installation
@@ -48,7 +48,7 @@ Deux clés facultatives :
 Trois façons de les saisir :
 
 - `installer.py` les propose à la fin de l'installation ;
-- dans la galerie, le bouton **⚙ Réglages**, depuis le Mac seulement (`http://127.0.0.1:…`). Depuis l'iPhone, la saisie est refusée : la connexion Wi-Fi n'est pas chiffrée ;
+- dans la galerie, le bouton **⚙ Réglages**, depuis le Mac seulement (`http://127.0.0.1:…`). Depuis un téléphone, la saisie est refusée : la connexion Wi-Fi n'est pas chiffrée ;
 - en ligne de commande : `.venv/bin/python cles.py anthropic` (la saisie ne s'affiche pas).
 
 La clé Anthropic est vérifiée auprès de l'API avant d'être gardée. Les clés vont dans le trousseau macOS, jamais dans le dossier de la collection. Elles ne partent donc ni dans git ni dans la sauvegarde. Le trousseau est commun à toutes les installations du même Mac. Une variable d'environnement (`ANTHROPIC_API_KEY`, `MINDAT_API_KEY`) reste prioritaire : `installer.py` le signale et ne demande alors rien.
@@ -63,7 +63,7 @@ La reconnaissance utilise Sonnet par défaut ; Opus est proposé pour une pièce
 
 ## Utilisation
 
-Serveur pour l'iPhone, sur le Wi-Fi de la maison :
+Serveur accessible au Mac et aux téléphones du Wi-Fi de la maison :
 
 ```bash
 .venv/bin/python serveur.py
@@ -74,6 +74,17 @@ Le serveur affiche une adresse qui contient un jeton d'accès. Le jeton est gard
 ```bash
 .venv/bin/python serveur.py --hote 127.0.0.1
 ```
+
+### Sur smartphone ou tablette
+
+La Minéralothèque s'utilise donc aussi depuis un smartphone ou une tablette, sans application à installer. Il suffit que le serveur tourne sur le Mac et que l'appareil soit sur le même Wi-Fi. On ouvre dans son navigateur l'adresse affichée par le serveur (`http://192.168.…` ou `http://nom-du-mac.local:…`), puis on l'ajoute à l'écran d'accueil pour la retrouver. Depuis l'appareil, on peut :
+
+- consulter la collection, la carte et les fiches ;
+- créer un spécimen et modifier sa fiche ;
+- photographier une pièce avec l'appareil photo et l'ajouter directement ;
+- lancer la reconnaissance et l'amélioration des photos, qui s'exécutent sur le Mac.
+
+Seules les clés API ne se saisissent que sur le Mac. Testé sur iPhone ; Android et iPad non testés.
 
 Ligne de commande (aide complète : `--help` sur chaque script) :
 

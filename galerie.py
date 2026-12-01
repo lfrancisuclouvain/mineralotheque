@@ -1962,7 +1962,7 @@ for (const [id, v] of VUES) $(id).addEventListener("click", () => basculer(v));
 // La page ouverte comme fichier ne peut pas écrire dans la base : le dire en tête
 if (!SERVEUR) $("#stats").after(el("p", { className: "note", style: "margin-top:10px",
   textContent: "Lecture seule. Pour ajouter ou modifier, lancer « python3 serveur.py » dans le dossier de la collection " +
-    "et ouvrir l'adresse qu'il affiche (sur le Mac ou l'iPhone)." }));
+    "et ouvrir l'adresse qu'il affiche (sur le Mac, ou un téléphone sur le même Wi-Fi)." }));
 $("#stats").after(el("div", { style: "display:flex;flex-wrap:wrap;gap:8px;margin-top:10px" },
   SERVEUR ? el("button", { type: "button", className: "action", textContent: "＋ Nouveau spécimen", onclick: nouveauSpecimen }) : null,
   SERVEUR ? el("button", { type: "button", className: "action secondaire", textContent: "⚙ Réglages", onclick: ouvrirReglages }) : null,
