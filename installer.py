@@ -142,9 +142,18 @@ def main():
     for service, usage in (("anthropic", "reconnaissance des pièces, cadrage des photos ; payante à l'usage"),
                            ("mindat", "fiches Mindat complètes ; gratuite, sur demande")):
         etat = subprocess.run([str(python), str(RACINE / "cles.py")], capture_output=True, text=True).stdout
-        deja = any(l.startswith(service) and "absente" not in l for l in etat.splitlines())
-        if inter and oui(f"{'Remplacer la' if deja else 'Saisir une'} clé API {service.capitalize()} ({usage}) ?",
-                         defaut=not deja, interactif=inter):
+        ligne = next((l.split(None, 1)[1] for l in etat.splitlines() if l.split(None, 1)[:1] == [service]), "absente")
+        source, _, fin = ligne.partition(" ")       # « environnement (…wAAA) », « trousseau (…1234) », « absente »
+        nom = service.capitalize()
+        if source == "environnement":
+            # la variable l'emporte sur le trousseau : une clé saisie ici ne servirait pas
+            print(f"Clé {nom} : fournie par la variable {'ANTHROPIC_API_KEY' if service == 'anthropic' else 'MINDAT_API_KEY'} "
+                  f"de votre shell {fin}. Rien à saisir.")
+            continue
+        question = (f"Une clé {nom} est déjà dans le trousseau {fin}, commune à toutes les installations de ce Mac. "
+                    f"La remplacer ?" if source in ("trousseau", "fichier")
+                    else f"Saisir une clé API {nom} ({usage}) ?")
+        if inter and oui(question, defaut=source == "absente", interactif=inter):
             subprocess.run([str(python), str(RACINE / "cles.py"), service])     # la saisie ne s'affiche pas
 
     lancer = ".venv/bin/python" if python.parent.parent == VENV else "python3"

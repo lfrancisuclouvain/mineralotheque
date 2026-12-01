@@ -51,7 +51,7 @@ Trois façons de les saisir :
 - dans la galerie, le bouton **⚙ Réglages**, depuis le Mac seulement (`http://127.0.0.1:…`). Depuis l'iPhone, la saisie est refusée : la connexion Wi-Fi n'est pas chiffrée ;
 - en ligne de commande : `.venv/bin/python cles.py anthropic` (la saisie ne s'affiche pas).
 
-La clé Anthropic est vérifiée auprès de l'API avant d'être gardée. Les clés vont dans le trousseau macOS, jamais dans le dossier de la collection. Elles ne partent donc ni dans git ni dans la sauvegarde. Une variable d'environnement (`ANTHROPIC_API_KEY`, `MINDAT_API_KEY`) reste prioritaire.
+La clé Anthropic est vérifiée auprès de l'API avant d'être gardée. Les clés vont dans le trousseau macOS, jamais dans le dossier de la collection. Elles ne partent donc ni dans git ni dans la sauvegarde. Le trousseau est commun à toutes les installations du même Mac. Une variable d'environnement (`ANTHROPIC_API_KEY`, `MINDAT_API_KEY`) reste prioritaire : `installer.py` le signale et ne demande alors rien.
 
 ### Modèles Claude
 
