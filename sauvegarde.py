@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Sauvegarde de la collection dans Dropbox (bibliothèque standard seulement).
+"""Sauvegarde de la collection (bibliothèque standard seulement).
 
 Dossier cible : variable d'environnement COLLECTION_SAUVEGARDE, sinon « sauvegarde » de reglages.json
-(choisi par installer.py), sinon ~/Library/CloudStorage/Dropbox/Collection_mineraux_sauvegarde. Contenu :
+(choisi par installer.py : Dropbox, iCloud, disque externe…), sinon ~/Documents/Collection_mineraux_sauvegarde. Contenu :
   base/collection_AAAAMMJJ-HHMMSS.sqlite   copies cohérentes de la base (API de sauvegarde SQLite,
                                            sûre même pendant une écriture du serveur) ;
   photos/                                  miroir des photos (les vignettes, recalculables, sont omises) ;
@@ -29,7 +29,7 @@ from pathlib import Path
 from mineraux import BASE, PHOTOS, RACINE, REGLAGES
 
 CIBLE = Path(os.environ.get("COLLECTION_SAUVEGARDE") or REGLAGES.get("sauvegarde")
-             or Path.home() / "Library/CloudStorage/Dropbox/Collection_mineraux_sauvegarde").expanduser()
+             or Path.home() / "Documents/Collection_mineraux_sauvegarde").expanduser()
 GARDER = 20
 CODE = ["*.py", "*.js", "*.json", "*.md", "schema.sql", "outils/*.swift"]
 
@@ -100,7 +100,7 @@ def miroir(source, cible, fichiers, garder_anciens=False):
 
 
 def archiver_photo(chemin):
-    """Copie tout de suite une photo (chemin relatif à photos/) dans l'archive Dropbox, sans attendre
+    """Copie tout de suite une photo (chemin relatif à photos/) dans l'archive, sans attendre
     la sauvegarde horaire. Renvoie True si l'archive contient la photo à l'identique."""
     src = PHOTOS / chemin
     if not CIBLE.parent.is_dir() or not src.is_file():
@@ -117,9 +117,9 @@ def archiver_photo(chemin):
 
 
 def sauvegarder(journal=print):
-    """Sauvegarde complète. Renvoie False si Dropbox est introuvable (rien n'est fait)."""
+    """Sauvegarde complète. Renvoie False si le dossier de sauvegarde est inaccessible (rien n'est fait)."""
     if not CIBLE.parent.is_dir():
-        journal(f"sauvegarde impossible : {CIBLE.parent} introuvable (Dropbox installé ?)")
+        journal(f"sauvegarde impossible : {CIBLE.parent} introuvable (disque débranché ? Dropbox ou iCloud absent ?)")
         return False
     t0 = time.time()
     copier_base(CIBLE / "base", journal)

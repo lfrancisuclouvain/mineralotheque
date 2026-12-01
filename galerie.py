@@ -1420,7 +1420,7 @@ function ouvrir(s, edition = false) {
         }), { title: "Détoure la pièce (macOS, sans coût) et la pose sur un noir pur ; remplace cette version retouchée" }) : null,
         SERVEUR && p.annulable ? Object.assign(boutonAction("↶ Annuler", async () => {
           await api(`api/photo/annuler?id=${p.id}`); recharger(s.numero, edition);
-        }, { confirmer: "Revenir en arrière ?" }), { title: "Remet la version précédente (tirée de l'archive Dropbox) ; celle-ci y reste" }) : null,
+        }, { confirmer: "Revenir en arrière ?" }), { title: "Remet la version précédente (tirée de l'archive de sauvegarde) ; celle-ci y reste" }) : null,
         SERVEUR ? boutonAction("Supprimer", async () => { await api(`api/photo/supprimer?id=${p.id}`); recharger(s.numero, edition); },
           { confirmer: "Confirmer ?" }) : null)))) : null;
 

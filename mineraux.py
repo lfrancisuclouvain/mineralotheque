@@ -210,7 +210,7 @@ def ajouter_photo(con, numero, f, legende=None, eclairage=None, echelle=False):
     dossier = PHOTOS / numero
     dossier.mkdir(parents=True, exist_ok=True)
     with VERROU_PHOTOS:         # deux envois simultanés calculeraient le même numéro et s'écraseraient
-        # numéros déjà pris ici ou dans l'archive Dropbox : un nom n'est jamais réutilisé (l'archive garde
+        # numéros déjà pris ici ou dans l'archive de sauvegarde : un nom n'est jamais réutilisé (l'archive garde
         # sous ce nom une photo supprimée, qu'↶ Annuler peut remettre)
         from sauvegarde import CIBLE
         pris = [p for d in (dossier, CIBLE / "photos" / numero) if d.is_dir() for p in d.iterdir()]
@@ -227,7 +227,7 @@ def ajouter_photo(con, numero, f, legende=None, eclairage=None, echelle=False):
         raise
     from sauvegarde import archiver_photo       # import tardif : sauvegarde importe ce module
     try:
-        archiver_photo(cible.relative_to(PHOTOS).as_posix())   # échec (Dropbox absent) : la sauvegarde horaire rattrape
+        archiver_photo(cible.relative_to(PHOTOS).as_posix())   # échec (sauvegarde inaccessible) : la sauvegarde horaire rattrape
     except OSError:
         pass
     return cur.lastrowid, cible.relative_to(PHOTOS).as_posix()
@@ -540,7 +540,7 @@ def supprimer_photo(con, photo_id):
     ph = con.execute("SELECT * FROM photo WHERE id = ?", (photo_id,)).fetchone()
     if ph is None:
         raise ValueError(f"Photo inconnue : {photo_id}")
-    # Un original ne quitte la collection qu'une fois sa copie vérifiée dans l'archive Dropbox
+    # Un original ne quitte la collection qu'une fois sa copie vérifiée dans l'archive de sauvegarde
     from sauvegarde import CIBLE, archiver_photo
     try:
         archivee = archiver_photo(ph["chemin"]) or not (PHOTOS / ph["chemin"]).is_file()
@@ -548,7 +548,7 @@ def supprimer_photo(con, photo_id):
         archivee = False
     if not archivee and ph["retouche"] is None:
         raise ValueError(f"Suppression refusée : l'original {ph['chemin']} n'a pas pu être copié dans l'archive "
-                         f"({CIBLE}). Vérifier que Dropbox est installé et accessible.")
+                         f"({CIBLE}). Vérifier que le dossier de sauvegarde est accessible (disque branché, Dropbox ou iCloud actif).")
     con.execute("DELETE FROM photo WHERE id = ?", (photo_id,))
     (PHOTOS / ph["chemin"]).unlink(missing_ok=True)
     if ph["sha256"]:
@@ -563,7 +563,7 @@ def supprimer_specimen(con, numero):
     for ph in photos:
         if ph["retouche"] is None and (PHOTOS / ph["chemin"]).is_file() and not archiver_photo(ph["chemin"]):
             raise ValueError(f"Suppression refusée : l'original {ph['chemin']} n'a pas pu être copié dans "
-                             f"l'archive ({CIBLE}). Vérifier que Dropbox est installé et accessible.")
+                             f"l'archive ({CIBLE}). Vérifier que le dossier de sauvegarde est accessible (disque branché, Dropbox ou iCloud actif).")
     for ph in photos:
         supprimer_photo(con, ph["id"])
     con.execute("DELETE FROM specimen WHERE id = ?", (s["id"],))

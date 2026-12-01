@@ -14,6 +14,7 @@ elles vont dans le trousseau macOS, jamais dans le dossier de la collection (voi
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -22,7 +23,23 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parent
 REGLAGES = RACINE / "reglages.json"
 VENV = RACINE / ".venv"
-DROPBOX = Path.home() / "Library/CloudStorage/Dropbox"
+NOM_SAUVEGARDE = "Collection_mineraux_sauvegarde"
+SAUVEGARDE_DEFAUT = Path.home() / "Documents" / NOM_SAUVEGARDE   # local : rien ne part dans un nuage sans choix explicite
+
+
+def emplacements_possibles():
+    """Dossiers de sauvegarde présents sur ce Mac, proposés comme exemples (jamais choisis d'office)."""
+    maison = Path.home()
+    candidats = [("Dropbox", maison / "Library/CloudStorage/Dropbox"),
+                 ("iCloud Drive", maison / "Library/Mobile Documents/com~apple~CloudDocs")]
+    # disques externes : volumes montés où l'on peut écrire (le disque système et ses volumes cachés sont exclus)
+    systeme = {"Macintosh HD", "Recovery", "Preboot", "VM", "Update", "Data"}
+    candidats += [(f"disque {v.name}", v) for v in sorted(Path("/Volumes").glob("*"))
+                  if v.is_dir() and not v.is_symlink() and v.name not in systeme and os.access(v, os.W_OK)]
+    # autres nuages synchronisés par macOS (OneDrive, Google Drive…), sauf leurs dossiers temporaires
+    candidats += [(d.name.split("-")[0], d) for d in sorted((maison / "Library/CloudStorage").glob("*"))
+                  if d.is_dir() and not d.name.startswith("Dropbox") and "Temp" not in d.name]
+    return [(nom, d / NOM_SAUVEGARDE) for nom, d in candidats if d.is_dir()]
 PREFIXE_VALIDE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,9}")   # pas de % ni de _ (motifs LIKE de SQLite)
 
 
@@ -92,8 +109,7 @@ def main():
 
     actuels = json.loads(REGLAGES.read_text(encoding="utf-8")) if REGLAGES.is_file() else {}
     print("Réglages de la collection" + (" (valeurs actuelles entre crochets ; Entrée pour les garder)" if actuels else ""))
-    defaut_sauv = actuels.get("sauvegarde") or str(
-        (DROPBOX if DROPBOX.is_dir() else Path.home() / "Documents") / "Collection_mineraux_sauvegarde")
+    defaut_sauv = actuels.get("sauvegarde") or str(SAUVEGARDE_DEFAUT)
     reglages = dict(actuels)
     reglages["collection"] = a.nom or demander("Nom de la collection (fiches, étiquettes)",
                                                actuels.get("collection", "Collection Prénom Nom (Pays)"), interactif=inter)
@@ -103,8 +119,13 @@ def main():
     if autres and not oui(f"{autres} spécimen(s) gardent leur ancien numéro (pas de renumérotation). Continuer ?",
                           interactif=inter):
         sys.exit("Rien n'a été changé.")
+    if inter and not a.sauvegarde:
+        print("Sauvegarde : copies de la base et des photos originales. Un dossier sur ce disque ne protège pas "
+              "d'une panne du Mac ; un nuage ou un disque externe, si.")
+        for nom, chemin in emplacements_possibles():
+            print(f"  {nom:14} {chemin}")
     reglages["sauvegarde"] = str(Path(demander(
-        "Dossier de sauvegarde (Dropbox, iCloud, disque externe…)", a.sauvegarde or defaut_sauv,
+        "Dossier de sauvegarde (copier un chemin ci-dessus, ou Entrée)", a.sauvegarde or defaut_sauv,
         valider_dossier, interactif=inter and not a.sauvegarde)).expanduser())
     REGLAGES.write_text(json.dumps(reglages, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Réglages écrits dans {REGLAGES.name}.")

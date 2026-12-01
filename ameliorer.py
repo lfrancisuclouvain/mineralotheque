@@ -254,7 +254,7 @@ def corriger(im, boite, etalon=None):
 def enregistrer_version(con, ph, im, exif, icc, tmp, source, operations, legende, remplacee=None, journal=print):
     """Écrit la nouvelle version retouchée. La version remplacée (remplacee, ou à défaut la plus récente
     version du même original) est notée dans « precedent » pour ↶ Annuler, puis retirée de la collection ;
-    elle reste dans l'archive Dropbox. Sans copie vérifiée dans l'archive, l'ancienne version est gardée."""
+    elle reste dans l'archive de sauvegarde. Sans copie vérifiée dans l'archive, l'ancienne version est gardée."""
     from sauvegarde import archiver_photo
     exif[0x0112] = 1                        # pixels déjà redressés
     exif.pop(0x8825, None)                  # pas de position GPS dans la copie
@@ -306,7 +306,7 @@ def legende_auto(ph, base):
 def ameliorer_photo(con, photo_id, client=None, journal=print, noir=True):
     """Version améliorée d'une photo. Original : recadrage, couleurs, niveaux, fond noir.
     Photo déjà retouchée sans fond noir : fond noir seul, la nouvelle version remplace l'ancienne
-    (qui reste dans l'archive Dropbox, ↶ Annuler la remet). Renvoie (id, chemin, opérations) ou None."""
+    (qui reste dans l'archive de sauvegarde, ↶ Annuler la remet). Renvoie (id, chemin, opérations) ou None."""
     ph = lire_photo(con, photo_id)
     deja = [o for o in (ph["retouche"] or "").split(", ") if o]
     if deja and (not noir or "fond noir" in deja):
@@ -382,7 +382,7 @@ def recadrer_photo(con, photo_id, boite, noir=True, journal=print):
 
 
 def annuler_retouche(con, photo_id, journal=print):
-    """↶ Annuler : remet la version précédente (tirée de l'archive Dropbox) à la place de celle-ci."""
+    """↶ Annuler : remet la version précédente (tirée de l'archive de sauvegarde) à la place de celle-ci."""
     from sauvegarde import CIBLE, archiver_photo, empreinte
     ph = lire_photo(con, photo_id)
     if not ph["precedent"]:
@@ -394,7 +394,7 @@ def annuler_retouche(con, photo_id, journal=print):
     if v.get("sha256") and empreinte(fichier) != v["sha256"]:
         raise ValueError("La copie archivée de la version précédente a changé : remise refusée.")
     if not archiver_photo(ph["chemin"]):
-        raise ValueError("Version actuelle non archivable (Dropbox ?) : annulation refusée pour ne rien perdre.")
+        raise ValueError("Version actuelle non archivable (dossier de sauvegarde inaccessible ?) : annulation refusée pour ne rien perdre.")
     with tempfile.TemporaryDirectory() as tmp:
         copie = Path(tmp) / Path(v["chemin"]).name
         shutil.copy2(fichier, copie)

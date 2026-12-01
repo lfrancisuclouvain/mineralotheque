@@ -405,7 +405,7 @@ def main():
 
 
 def sauvegardes_periodiques(arret):
-    """Sauvegarde Dropbox au démarrage, puis toutes les heures si la base a changé."""
+    """Sauvegarde au démarrage, puis toutes les heures si la base a changé."""
     derniere = None
     while True:
         modif = max((f.stat().st_mtime for f in (BASE, BASE.with_name(BASE.name + "-wal")) if f.exists()), default=0)
@@ -413,7 +413,7 @@ def sauvegardes_periodiques(arret):
             try:
                 sauvegarder(journal=lambda m: print(f"[sauvegarde] {m}", flush=True))
                 derniere = modif
-            except Exception as e:          # Dropbox plein, disque débranché… : le serveur continue
+            except Exception as e:          # nuage plein, disque débranché… : le serveur continue
                 print(f"[sauvegarde] échec : {type(e).__name__}: {e}", flush=True)
         if arret.wait(3600):
             return

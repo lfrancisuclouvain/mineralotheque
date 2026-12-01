@@ -34,7 +34,7 @@ python3 installer.py
 
 - le **nom de la collection**, imprimé sur les fiches, les étiquettes et les exports ;
 - le **préfixe des numéros** de catalogue (`MIN-` donne `MIN-0001`) ;
-- le **dossier de sauvegarde** (Dropbox s'il est installé, sinon `~/Documents`).
+- le **dossier de sauvegarde** : `~/Documents` par défaut. Le script affiche les emplacements trouvés sur le Mac (Dropbox, iCloud Drive, disques externes) ; un dossier sur le même disque ne protège pas d'une panne du Mac.
 
 Il crée ensuite l'environnement Python (`.venv`, avec anthropic et Pillow) et la base. Les réponses vont dans `reglages.json`, qui n'est pas publié (modèle : `reglages.exemple.json`). Relancer `python3 installer.py` change un réglage sans toucher à la base ni aux photos. Un nouveau préfixe ne renumérote pas les spécimens existants. Sans questions : `python3 installer.py --oui --nom "…" --prefixe ABC- --sauvegarde ~/Sauvegarde`.
 
