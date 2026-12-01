@@ -1,4 +1,4 @@
-# Collection de minéraux
+# Minéralothèque
 
 Catalogue personnel de minéraux : une base SQLite, des scripts Python et une galerie web servie sur le Wi-Fi de la maison, consultable et modifiable depuis l'iPhone. La reconnaissance des pièces par Claude (vision) et l'amélioration des photos sont facultatives.
 
@@ -24,8 +24,8 @@ Catalogue personnel de minéraux : une base SQLite, des scripts Python et une ga
 ## Installation
 
 ```bash
-git clone https://github.com/lfrancisuclouvain/collection-mineraux.git
-cd collection-mineraux
+git clone https://github.com/lfrancisuclouvain/mineralotheque.git
+cd mineralotheque
 python3 installer.py
 ```
 
