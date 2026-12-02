@@ -1483,6 +1483,11 @@ function formulaireFiche(s) {
     (vide ? ["", ...vals] : vals).map(v => el("option", { value: v, textContent: v || "—", selected: String(v) === String(actuel ?? "") })));
   const coche = v => el("input", { type: "checkbox", checked: !!v });
   const liste = (input, id, vals) => { input.setAttribute("list", id); return el("datalist", { id }, vals.map(v => el("option", { value: v }))); };
+  // date du jour sur demande seulement : un achat ou une vente ancienne de date inconnue reste sans date
+  const avecAujourdhui = champDate => el("span", { className: "avec-bouton" }, champDate,
+    el("button", { type: "button", className: "petit secondaire", textContent: "aujourd'hui", onclick: () => {
+      champDate.value = new Date(new Date() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      saisieEnCours = true; } }));
   const champ = (libelle, e, large = false) => el("label", { className: "champ" + (large ? " large" : "") }, el("span", { textContent: libelle }), e);
   const caseACocher = (libelle, e) => el("label", { className: "champ coche" }, e, el("span", { textContent: libelle }));
   const groupe = (titre, ...enfants) => el("fieldset", {}, el("legend", { textContent: titre }), el("div", { className: "champs-form" }, enfants));
@@ -1564,7 +1569,6 @@ function formulaireFiche(s) {
     const corps = Object.fromEntries(Object.keys(f).filter(k => !["loc_nom", "commune", "region", "pays", "associees", "carats"].includes(k)).map(k => [k, v(k)]));
     corps.localite = { nom: v("loc_nom"), commune: v("commune"), region: v("region"), pays: v("pays") };
     corps.associees = v("associees").split(",").map(x => x.trim()).filter(Boolean);
-    if (!corps.date_sortie && corps.statut !== "en collection" && corps.statut !== (s.statut || "en collection")) corps.date_sortie = new Date(new Date() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     try { await api(`api/modifier?numero=${encodeURIComponent(s.numero)}`, corps); saisieEnCours = false; recharger(s.numero); }
     catch (err) { etat.textContent = `Échec : ${err.message}`; enregistrer.disabled = false; }
   } },
@@ -1581,13 +1585,9 @@ function formulaireFiche(s) {
     groupe("Rangement et historique", champ("Emplacement", f.emplacement), champ("Collecteur", f.collecteur),
       champ("Date de collecte", f.date_collecte), champ("Ex-collection", f.ex_collection), champ("Notes", f.notes, true)),
     groupe("Achat / provenance", champ("Mode", f.acquisition), champ("Canal", f.canal), champ("Bourse / site / boutique", f.lieu_achat),
-      champ("Vendeur", f.vendeur), champ("Date d'achat", el("span", { className: "avec-bouton" }, f.date_acquisition,
-        // date du jour sur demande seulement : un achat ancien de date inconnue reste sans date
-        el("button", { type: "button", className: "petit secondaire", textContent: "aujourd'hui", onclick: () => {
-          f.date_acquisition.value = new Date(new Date() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-          saisieEnCours = true; } }))), champ("Prix payé", f.prix_paye), champ("Devise", f.devise),
+      champ("Vendeur", f.vendeur), champ("Date d'achat", avecAujourdhui(f.date_acquisition)), champ("Prix payé", f.prix_paye), champ("Devise", f.devise),
       champ("Frais (port…)", f.frais), champ("Valeur estimée (assurance)", f.valeur_estimee), champ("Référence", f.ref_annonce), champ("Adresse de l'annonce", f.url_annonce, true)),
-    groupe("Sortie de collection", champ("Statut", f.statut), champ("Date", f.date_sortie), champ("À qui", f.destinataire),
+    groupe("Sortie de collection", champ("Statut", f.statut), champ("Date", avecAujourdhui(f.date_sortie)), champ("À qui", f.destinataire),
       champ("Prix de vente (devise de l'achat)", f.prix_sortie), champ("Remarque", f.notes_sortie, true)),
     ...datalists,
     el("div", { className: "barre-form" }, enregistrer,
