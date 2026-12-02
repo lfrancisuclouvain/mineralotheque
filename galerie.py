@@ -309,6 +309,8 @@ nav.rubriques .n { color: var(--doux); font-variant-numeric: tabular-nums; }
 #arbre ul { list-style: none; margin: 2px 0 6px 22px; padding: 0; display: grid; gap: 2px; }
 #arbre li { font-size: 14px; }
 #arbre .classe-vide { color: var(--doux); opacity: .6; padding: 4px 6px 4px 22px; font-size: 15px; }
+.avec-bouton { display: flex; gap: 6px; align-items: center; }
+.avec-bouton input { flex: 1; min-width: 0; }
 #souhaits h3 { margin: 18px 0 6px; font-size: 15px; }
 #elements .tableau-periodique { display: grid; grid-template-columns: repeat(18, minmax(0, 1fr)); gap: 3px; max-width: 980px; }
 #elements .el { font: inherit; border: 1px solid var(--trait); border-radius: 6px; background: var(--carte); color: var(--doux);
@@ -1563,7 +1565,6 @@ function formulaireFiche(s) {
     corps.localite = { nom: v("loc_nom"), commune: v("commune"), region: v("region"), pays: v("pays") };
     corps.associees = v("associees").split(",").map(x => x.trim()).filter(Boolean);
     if (!corps.date_sortie && corps.statut !== "en collection" && corps.statut !== (s.statut || "en collection")) corps.date_sortie = new Date(new Date() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    if (!corps.date_acquisition && corps.canal && !s.canal) corps.date_acquisition = new Date(new Date() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     try { await api(`api/modifier?numero=${encodeURIComponent(s.numero)}`, corps); saisieEnCours = false; recharger(s.numero); }
     catch (err) { etat.textContent = `Échec : ${err.message}`; enregistrer.disabled = false; }
   } },
@@ -1580,7 +1581,11 @@ function formulaireFiche(s) {
     groupe("Rangement et historique", champ("Emplacement", f.emplacement), champ("Collecteur", f.collecteur),
       champ("Date de collecte", f.date_collecte), champ("Ex-collection", f.ex_collection), champ("Notes", f.notes, true)),
     groupe("Achat / provenance", champ("Mode", f.acquisition), champ("Canal", f.canal), champ("Bourse / site / boutique", f.lieu_achat),
-      champ("Vendeur", f.vendeur), champ("Date d'achat", f.date_acquisition), champ("Prix payé", f.prix_paye), champ("Devise", f.devise),
+      champ("Vendeur", f.vendeur), champ("Date d'achat", el("span", { className: "avec-bouton" }, f.date_acquisition,
+        // date du jour sur demande seulement : un achat ancien de date inconnue reste sans date
+        el("button", { type: "button", className: "petit secondaire", textContent: "aujourd'hui", onclick: () => {
+          f.date_acquisition.value = new Date(new Date() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+          saisieEnCours = true; } }))), champ("Prix payé", f.prix_paye), champ("Devise", f.devise),
       champ("Frais (port…)", f.frais), champ("Valeur estimée (assurance)", f.valeur_estimee), champ("Référence", f.ref_annonce), champ("Adresse de l'annonce", f.url_annonce, true)),
     groupe("Sortie de collection", champ("Statut", f.statut), champ("Date", f.date_sortie), champ("À qui", f.destinataire),
       champ("Prix de vente (devise de l'achat)", f.prix_sortie), champ("Remarque", f.notes_sortie, true)),
